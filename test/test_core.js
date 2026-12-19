@@ -1,0 +1,273 @@
+import * as THREE from 'three';
+import { findClosestLDrawColor, getColorById, getStandardColors, getAllColors } from '../src/core/palette.js';
+import { voxelizeMesh } from '../src/core/voxelizer.js';
+import { applyInfill } from '../src/core/infill.js';
+import { generateSupports } from '../src/core/supports.js';
+import { analyzeStabilityAndBase, applyDisplayBaseplate } from '../src/core/stability.js';
+import { solveBrickLayout } from '../src/core/solver.js';
+import { repairMarkedArea } from '../src/core/areaRepair.js';
+import { buildMosaicFromPixels } from '../src/core/mosaic.js';
+import { exportToLDraw } from '../src/exporters/ldrawExporter.js';
+import { exportToBrickLinkXML, exportToGoBricksCSV, exportToPrintableBOMHTML } from '../src/exporters/bomExporter.js';
+import { exportToSTL } from '../src/exporters/meshExporter.js';
+import { exportInstructionsHTML } from '../src/exporters/instructionsExporter.js';
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition, message) {
+  if (condition) {
+    console.log(`  ✓ ${message}`);
+    passed++;
+  } else {
+    console.error(`  ✗ FAIL: ${message}`);
+    failed++;
+  }
+}
+
+function checkNoOverlapAndFullCoverage(expectedVoxels, placedBricks, label) {
+  const occupied = new Map();
+  let overlaps = 0;
+  for (const b of placedBricks) {
+    for (let dx = 0; dx < b.width; dx++) {
+      for (let dy = 0; dy < b.depth; dy++) {
+        for (let dz = 0; dz < b.heightPlates; dz++) {
+          const k = `${b.x + dx},${b.y + dy},${b.z + dz}`;
+          if (occupied.has(k)) {
+            overlaps++;
+          } else {
+            occupied.set(k, b.key);
+          }
+        }
+      }
+    }
+  }
+
+  let missing = 0;
+  for (const k of expectedVoxels.keys()) {
+    if (!occupied.has(k)) missing++;
+  }
+  assert(overlaps === 0, `${label}: keine überlappenden Steine [overlaps=${overlaps}]`);
+  assert(missing === 0, `${label}: 100% Voxel-Abdeckung [missing=${missing}]`);
+}
+
+console.log('=== TEST SUITE: BRICK STUDIO AI (COMPLETE OVERHAUL) ===\n');
+
+// 1. Color Engine & Cache
+console.log('[1] Color Matching, Delta-E & Cache:');
+const red = findClosestLDrawColor(201, 26, 9);
+assert(red.id === 4, `Reines Rot -> 4 Red [erhalten: ${red.id} ${red.name}]`);
+const black = findClosestLDrawColor(5, 19, 29);
+assert(black.id === 0, `Schwarz -> 0 Black [erhalten: ${black.id} ${black.name}]`);
+const yellow = findClosestLDrawColor(242, 205, 55);
+assert(yellow.id === 14, `Gelb -> 14 Yellow [erhalten: ${yellow.id} ${yellow.name}]`);
+const redCached = findClosestLDrawColor(201, 26, 9);
+assert(redCached.id === red.id, 'Quantisierter RGB-Cache liefert konsistentes Ergebnis');
+assert(getStandardColors().length > 20 && getAllColors().length > getStandardColors().length, 'Standard- und erweiterte Paletten korrekt getrennt');
+
+// 2. 3D Voxelizer: FrontSide solid arch mesh (tests DoubleSide raycasting & hollow opening!)
+console.log('\n[2] 3D Voxelizer (DoubleSide Arch, Y-up, Vertex Colors):');
+const archGroup = new THREE.Group();
+const frontMat = new THREE.MeshStandardMaterial({ color: 0x0055bf, side: THREE.FrontSide });
+const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(2, 6, 2), frontMat);
+leftPillar.position.set(-2, 3, 0);
+const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(2, 6, 2), frontMat);
+rightPillar.position.set(2, 3, 0);
+const topBar = new THREE.Mesh(new THREE.BoxGeometry(6, 2, 2), frontMat);
+topBar.position.set(0, 5, 0);
+archGroup.add(leftPillar, rightPillar, topBar);
+
+const archGrid = voxelizeMesh(archGroup, { maxStuds: 12, upAxis: 'y' });
+assert(archGrid.totalVoxels > 0, `Bogen-Mesh voxelisiert (${archGrid.totalVoxels} Voxel)`);
+assert(archGrid.sizeZ > archGrid.sizeY, `Y-up Ausrichtung steht aufrecht (sizeZ=${archGrid.sizeZ} > sizeY=${archGrid.sizeY})`);
+// Verify middle of arch opening (bottom center) is EMPTY (no stalactite extrusion!)
+const midX = Math.floor(archGrid.sizeX / 2);
+const midY = Math.floor(archGrid.sizeY / 2);
+assert(!archGrid.voxels.has(`${midX},${midY},1`), 'Bogenöffnung bleibt hohl (DoubleSide Raycasting aktiv!)');
+assert(archGrid.voxels.has(`${midX},${midY},${archGrid.sizeZ - 2}`), 'Querbalken oben im Bogen ist massiv vorhanden');
+
+// Vertex color test
+const vcGeo = new THREE.BoxGeometry(2, 2, 2);
+const vcCount = vcGeo.attributes.position.count;
+const vcArr = new Float32Array(vcCount * 3);
+for (let i = 0; i < vcCount; i++) {
+  vcArr[i * 3] = 0.79;
+  vcArr[i * 3 + 1] = 0.10;
+  vcArr[i * 3 + 2] = 0.04;
+}
+vcGeo.setAttribute('color', new THREE.BufferAttribute(vcArr, 3));
+const vcMesh = new THREE.Mesh(vcGeo, new THREE.MeshStandardMaterial({ vertexColors: true }));
+const vcGrid = voxelizeMesh(vcMesh, { maxStuds: 6, upAxis: 'y' });
+const sampleVoxel = Array.from(vcGrid.voxels.values())[0];
+assert(vcGrid.hasNativeColors === true && sampleVoxel.color.id === 4, `Vertex-Color sampling erkennt Rot (erhalten: ${sampleVoxel?.color?.name})`);
+
+// 3. Standing offline Photo-to-3D depth mesh voxelization
+console.log('\n[3] Standing Photo-to-3D Voxelizer:');
+const pw = 20, ph = 30;
+const pMask = new Uint8Array(pw * ph);
+const pDepth = new Float32Array(pw * ph);
+const pColors = new Array(pw * ph).fill(null);
+for (let y = 2; y < ph - 2; y++) {
+  for (let x = 4; x < pw - 4; x++) {
+    const i = y * pw + x;
+    pMask[i] = 1;
+    pDepth[i] = 0.8;
+    pColors[i] = { r: 242, g: 205, b: 55 }; // Yellow
+  }
+}
+const mockDepthMesh = {
+  userData: {
+    isLocalDepthMesh: true,
+    orientation: 'standing',
+    depthScale: 1.0,
+    width: pw,
+    height: ph,
+    depthGrid: pDepth,
+    maskGrid: pMask,
+    colorGrid: pColors,
+    backColorGrid: null
+  }
+};
+const photoGrid = voxelizeMesh(mockDepthMesh, { maxStuds: 16 });
+assert(photoGrid.sizeZ > photoGrid.sizeX, `Stehende Fotoskulptur erhält korrektes LDU-Seitenverhältnis (${photoGrid.sizeX}x${photoGrid.sizeY}x${photoGrid.sizeZ} Plates)`);
+assert(photoGrid.totalVoxels > 0, `Foto-Volumen erzeugt (${photoGrid.totalVoxels} Voxel)`);
+
+// 4. Solver: 2x4x3 single brick + 90° rotation
+console.log('\n[4] Solver Packing, Rotation, Interlocking & Slopes:');
+const blockVoxels = new Map();
+for (let x = 0; x < 2; x++) {
+  for (let y = 0; y < 4; y++) {
+    for (let z = 0; z < 3; z++) {
+      blockVoxels.set(`${x},${y},${z}`, { x, y, z, color: red, isSurface: true, isSupport: false, isBase: false });
+    }
+  }
+}
+const solvedBlock = solveBrickLayout({ sizeX: 2, sizeY: 4, sizeZ: 3, voxels: blockVoxels }, {
+  brickRatio: 1.0,
+  seed: 42,
+  useSlopes: false,
+  useTiles: false
+});
+assert(solvedBlock.totalParts === 1, `2x4x3 Block -> 1 Brick [erhalten: ${solvedBlock.totalParts}]`);
+assert(solvedBlock.placedBricks[0].type === 'BRICK_2x4', `Typ ist BRICK_2x4 [erhalten: ${solvedBlock.placedBricks[0]?.type}]`);
+assert(solvedBlock.placedBricks[0].rotation === 90, `2x4 entlang Y bekommt rotation=90° [erhalten: ${solvedBlock.placedBricks[0]?.rotation}]`);
+
+// Multi-layer interlocking & invariants on 8x8x6 block
+const wallVoxels = new Map();
+for (let x = 0; x < 8; x++) {
+  for (let y = 0; y < 8; y++) {
+    for (let z = 0; z < 6; z++) {
+      wallVoxels.set(`${x},${y},${z}`, { x, y, z, color: red, isSurface: true, isSupport: false, isBase: false });
+    }
+  }
+}
+const solvedWall = solveBrickLayout({ sizeX: 8, sizeY: 8, sizeZ: 6, voxels: wallVoxels }, {
+  brickRatio: 0.7,
+  seed: 42,
+  useSlopes: false,
+  useTiles: true
+});
+checkNoOverlapAndFullCoverage(wallVoxels, solvedWall.placedBricks, '8x8x6 Block + Tiles');
+
+// Stepped pyramid test for real 45° & 30° slopes
+const stepVoxels = new Map();
+for (let x = 0; x < 4; x++) {
+  for (let y = 0; y < 6; y++) {
+    const h = y < 2 ? 1 : (y < 4 ? 4 : 6);
+    for (let z = 0; z < h; z++) {
+      stepVoxels.set(`${x},${y},${z}`, { x, y, z, color: getColorById(1), isSurface: true, isSupport: false, isBase: false });
+    }
+  }
+}
+const solvedSteps = solveBrickLayout({ sizeX: 4, sizeY: 6, sizeZ: 6, voxels: stepVoxels }, {
+  brickRatio: 0.7,
+  seed: 42,
+  useSlopes: true,
+  useTiles: true
+});
+const slopesPlaced = solvedSteps.placedBricks.filter((b) => b.category === 'slope');
+assert(slopesPlaced.length > 0, `Treppenpyramide erzeugt echte Slopes (${slopesPlaced.map((s) => s.partId).join(', ')})`);
+checkNoOverlapAndFullCoverage(stepVoxels, solvedSteps.placedBricks, 'Treppenpyramide + Slopes + Tiles');
+
+// 5. Infill, Floating-Island Supports & Display Baseplate
+console.log('\n[5] Infill, Floating-Island Supports & Baseplate:');
+const islandVoxels = new Map();
+for (let x = 0; x < 2; x++) {
+  for (let y = 0; y < 2; y++) {
+    islandVoxels.set(`${x},${y},0`, { x, y, z: 0, color: red, isSurface: true, isSupport: false });
+    // Floating island at (6..7, 6..7, 5)
+    islandVoxels.set(`${6 + x},${6 + y},5`, { x: 6 + x, y: 6 + y, z: 5, color: yellow, isSurface: true, isSupport: false });
+  }
+}
+const supported = generateSupports({ sizeX: 8, sizeY: 8, sizeZ: 6, voxels: islandVoxels });
+assert(supported.hasSupports && supported.supportColumns.length > 0, `Schwebende Insel erhält Stützsäulen (${supported.supportColumns.length} Stütz-Voxel)`);
+assert(supported.voxels.has('6,6,0'), 'Stützsäule reicht bis z=0');
+
+const stability = analyzeStabilityAndBase(supported);
+const withBase = applyDisplayBaseplate(supported, stability);
+assert(withBase.sizeZ === supported.sizeZ + 1, 'Display-Sockel verschiebt Modell sauber um +1 Plate nach oben');
+assert(withBase.voxels.has('0,0,0') && withBase.voxels.get('0,0,0').isBase === true, 'Schwarzer Display-Sockel liegt auf z=0');
+
+// 6. Local Area Repair (repack, plates, recolor, delete)
+console.log('\n[6] Area Repair (Inpainting / Recolor / Delete):');
+const repairedPlates = repairMarkedArea(solvedBlock.placedBricks, new Set([solvedBlock.placedBricks[0].key]), {
+  action: 'plates',
+  seed: 123
+});
+assert(repairedPlates.placedBricks.length >= 3, `Plates-Reparatur teilt 2x4x3 Brick in Plates auf (${repairedPlates.placedBricks.length} Teile)`);
+
+const repairedColor = repairMarkedArea(solvedBlock.placedBricks, new Set([solvedBlock.placedBricks[0].key]), {
+  action: 'recolor',
+  color: yellow
+});
+assert(repairedColor.placedBricks[0].color.id === 14 && repairedColor.partsSummary[0].color.id === 14, 'Umfärben aktualisiert Stein und BOM');
+
+const repairedDel = repairMarkedArea(solvedBlock.placedBricks, new Set([solvedBlock.placedBricks[0].key]), {
+  action: 'delete'
+});
+assert(repairedDel.totalParts === 0, 'Löschen entfernt markierten Stein vollständig');
+
+// 7. Mosaic Generator
+console.log('\n[7] Mosaic Generator Completeness:');
+const mW = 8, mH = 8;
+const rgba = new Uint8Array(mW * mH * 4);
+for (let i = 0; i < mW * mH; i++) {
+  rgba[i * 4] = i % 2 === 0 ? 201 : 0;
+  rgba[i * 4 + 1] = i % 2 === 0 ? 26 : 85;
+  rgba[i * 4 + 2] = i % 2 === 0 ? 9 : 191;
+  rgba[i * 4 + 3] = 255;
+}
+const mosaic = buildMosaicFromPixels(rgba, mW, mH, { partType: 'ROUND_PLATE_1x1', useDithering: true });
+assert(typeof mosaic.totalWeight === 'number' && mosaic.totalWeight > 0, `Mosaik totalWeight vorhanden (${mosaic.totalWeight} g)`);
+assert(typeof mosaic.estimatedCostLego === 'number' && mosaic.estimatedCostLego > 0, `Mosaik LEGO-Kosten vorhanden (${mosaic.estimatedCostLego} €)`);
+assert(typeof mosaic.estimatedCostGoBricks === 'number' && mosaic.estimatedCostGoBricks > 0, `Mosaik GoBricks-Kosten vorhanden (${mosaic.estimatedCostGoBricks} €)`);
+assert(mosaic.placedBricks.some((b) => b.z === 0 && b.isBase), 'Mosaik enthält echte Grundplatten-Schicht auf z=0');
+assert(mosaic.maxSteps >= 2, `Mosaik besitzt sinnvolle Bauschritte (${mosaic.maxSteps} Schritte)`);
+
+// 8. Exporters (LDraw Y-Origin & Rotation, BOM, STL exact binary size, Printable HTML Instructions)
+console.log('\n[8] Exporters:');
+const ldrawText = exportToLDraw(solvedBlock.placedBricks, { includeSteps: true });
+// 2x4x3 brick at z=0 -> top plane Y = -(0+3)*8 = -24.0, rotated 90° -> matrix 0 0 1 0 1 0 -1 0 0
+assert(ldrawText.includes('1 4 20.0 -24.0 40.0 0 0 1 0 1 0 -1 0 0 3001.dat'), 'LDraw Export nutzt korrekten Y-Origin (-24.0) und 90°-Matrix für 3001.dat');
+
+const xml = exportToBrickLinkXML(solvedBlock.partsSummary);
+assert(xml.includes('<ITEMID>3001</ITEMID>') && xml.includes('<COLOR>5</COLOR>'), 'BrickLink XML enthält 3001 & Color 5 (Red)');
+
+const csv = exportToGoBricksCSV(solvedBlock.partsSummary);
+assert(csv.includes('"3001"') && csv.includes('BrickLink Color ID'), 'GoBricks CSV enthält Teilenummer 3001 und BrickLink Color ID');
+
+const bomHtml = exportToPrintableBOMHTML(solvedBlock.partsSummary, 'TestModel');
+assert(bomHtml.includes('<!DOCTYPE html>') && bomHtml.includes('3001'), 'Druckbare BOM-HTML generiert');
+
+const stlBlob = exportToSTL(solvedSteps.placedBricks);
+const stlBuf = await stlBlob.arrayBuffer();
+const stlView = new DataView(stlBuf);
+const triCount = stlView.getUint32(80, true);
+assert(stlBuf.byteLength === 84 + triCount * 50, `Binäres STL exakt gültig (${triCount} Dreiecke, ${stlBuf.byteLength} Bytes)`);
+
+const instHtml = exportInstructionsHTML(solvedSteps.placedBricks, solvedSteps, 'TestPyramid');
+assert(instHtml.includes('<svg') && instHtml.includes('Schritt 1'), 'Druckbare Bauanleitung enthält Inline-SVG-Pläne');
+
+console.log(`\n================================================`);
+console.log(`Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen.`);
+if (failed > 0) process.exit(1);
