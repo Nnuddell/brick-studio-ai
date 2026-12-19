@@ -692,8 +692,8 @@ export default function Canvas3D({
             </h2>
             <p style={{ margin: 0, fontSize: 13, color: '#94a3b8', lineHeight: 1.5, maxWidth: 360 }}>
               {isMobile
-                ? 'Fotografiere einfach einen Gegenstand mit der Kamera oder wähle ein Bild / eine 3D-Datei.'
-                : <>Ziehe eine <strong>3D-Datei</strong> (STL, OBJ, GLB), ein oder mehrere <strong>Fotos</strong> oder ein <strong>Bild</strong> hierher.</>}
+                ? 'Fotografiere einen Gegenstand mit der Kamera oder wähle ein Bild / eine 3D-Datei (STL, OBJ, GLB, F3D).'
+                : <>Ziehe eine <strong>3D-Datei</strong> (STL, OBJ, GLB, F3D), ein oder mehrere <strong>Fotos</strong> oder ein <strong>Bild</strong> hierher.</>}
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 16, width: '100%' }}>
               <input
@@ -708,7 +708,7 @@ export default function Canvas3D({
                 ref={filePickInputRef}
                 type="file"
                 multiple
-                accept=".stl,.obj,.gltf,.glb,.png,.jpg,.jpeg,.webp"
+                accept={isMobile ? undefined : '.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp'}
                 onChange={handlePickedFiles}
                 style={{ display: 'none' }}
               />

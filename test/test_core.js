@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import zlib from 'zlib';
 import { findClosestLDrawColor, getColorById, getStandardColors, getAllColors } from '../src/core/palette.js';
 import { voxelizeMesh } from '../src/core/voxelizer.js';
 import { applyInfill } from '../src/core/infill.js';
@@ -7,6 +8,7 @@ import { analyzeStabilityAndBase, applyDisplayBaseplate } from '../src/core/stab
 import { solveBrickLayout } from '../src/core/solver.js';
 import { repairMarkedArea } from '../src/core/areaRepair.js';
 import { buildMosaicFromPixels } from '../src/core/mosaic.js';
+import { parseF3D } from '../src/core/f3dLoader.js';
 import { exportToLDraw } from '../src/exporters/ldrawExporter.js';
 import { exportToBrickLinkXML, exportToGoBricksCSV, exportToPrintableBOMHTML } from '../src/exporters/bomExporter.js';
 import { exportToSTL } from '../src/exporters/meshExporter.js';
@@ -267,6 +269,120 @@ assert(stlBuf.byteLength === 84 + triCount * 50, `Binäres STL exakt gültig (${
 
 const instHtml = exportInstructionsHTML(solvedSteps.placedBricks, solvedSteps, 'TestPyramid');
 assert(instHtml.includes('<svg') && instHtml.includes('Schritt 1'), 'Druckbare Bauanleitung enthält Inline-SVG-Pläne');
+
+// 9. Fusion 360 (.f3d) Zstandard Parser & Spatial Voxelizer Test
+console.log('\n[9] Fusion 360 (.f3d) Loader (Zstd + OGS):');
+{
+  const encodeToken = (str) => {
+    const b = Buffer.alloc(4 + str.length * 2);
+    b.writeUInt32LE(str.length, 0);
+    for (let i = 0; i < str.length; i++) b.writeUInt16LE(str.charCodeAt(i), 4 + i * 2);
+    return b;
+  };
+  const makeZipZstd = (files) => {
+    const localParts = [];
+    const cdParts = [];
+    let offset = 0;
+    for (const f of files) {
+      const nameBuf = Buffer.from(f.name, 'utf8');
+      const comp = zlib.zstdCompressSync(f.data);
+      const lfh = Buffer.alloc(30);
+      lfh.writeUInt32LE(0x04034b50, 0);
+      lfh.writeUInt16LE(20, 4);
+      lfh.writeUInt16LE(93, 8);
+      lfh.writeUInt32LE(comp.length, 18);
+      lfh.writeUInt32LE(f.data.length, 22);
+      lfh.writeUInt16LE(nameBuf.length, 26);
+      localParts.push(lfh, nameBuf, comp);
+
+      const cdh = Buffer.alloc(46);
+      cdh.writeUInt32LE(0x02014b50, 0);
+      cdh.writeUInt16LE(20, 4);
+      cdh.writeUInt16LE(20, 6);
+      cdh.writeUInt16LE(93, 10);
+      cdh.writeUInt32LE(comp.length, 20);
+      cdh.writeUInt32LE(f.data.length, 24);
+      cdh.writeUInt16LE(nameBuf.length, 28);
+      cdh.writeUInt32LE(offset, 42);
+      cdParts.push(cdh, nameBuf);
+
+      offset += lfh.length + nameBuf.length + comp.length;
+    }
+    const cdBuf = Buffer.concat(cdParts);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(files.length, 8);
+    eocd.writeUInt16LE(files.length, 10);
+    eocd.writeUInt32LE(cdBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...localParts, cdBuf, eocd]);
+  };
+
+  // Build synthetic unit-cube stream_mesh_000 (stride 12 bytes = pos float3, 8 verts, 12 tris)
+  const verts = [
+    0, 0, 0,  10, 0, 0,  10, 10, 0,  0, 10, 0,
+    0, 0, 10, 10, 0, 10, 10, 10, 10, 0, 10, 10
+  ];
+  const tris = [
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 1, 5, 0, 5, 4,
+    2, 3, 7, 2, 7, 6,
+    0, 4, 7, 0, 7, 3,
+    1, 2, 6, 1, 6, 5
+  ];
+  const vb = Buffer.alloc(verts.length * 4);
+  verts.forEach((v, i) => vb.writeFloatLE(v, i * 4));
+  const ib = Buffer.alloc(tris.length * 4);
+  tris.forEach((idx, i) => ib.writeUInt32LE(idx, i * 4));
+  const streamBuf = Buffer.concat([vb, ib]);
+
+  // Build synthetic OGS world matching real Fusion layout
+  const vfAttr = Buffer.alloc(4 + 24);
+  vfAttr.writeUInt32LE(1, 0);
+  vfAttr.writeUInt32LE(2, 4); // float3
+  vfAttr.writeUInt32LE(0, 8); // position semantic
+  vfAttr.writeUInt32LE(0, 12); // offset 0
+
+  const meshHeader = Buffer.alloc(28);
+  meshHeader.writeUInt32LE(4, 24); // primType = TRIANGLES
+
+  const vbRef = Buffer.alloc(10);
+  vbRef[0] = 0; // stream 0
+  vbRef.writeUInt32LE(0, 1); // vbOff
+  vbRef.writeUInt32LE(vb.length, 5); // vbSize
+
+  const ibRef = Buffer.alloc(13);
+  ibRef.writeUInt32LE(0, 0); // u32 format
+  ibRef[4] = 0; // stream 0
+  ibRef.writeUInt32LE(vb.length, 5); // ibOff
+  ibRef.writeUInt32LE(ib.length, 9); // ibSize
+
+  const worldBuf = Buffer.concat([
+    encodeToken('Face'),
+    Buffer.alloc(4),
+    encodeToken('OgsSimpleMesh'),
+    meshHeader,
+    Buffer.alloc(2),
+    encodeToken('VertexFormat'),
+    encodeToken('0000000000000001'),
+    vfAttr,
+    vbRef,
+    encodeToken('AIndexBuffer'),
+    encodeToken('0000000000000002'),
+    ibRef
+  ]);
+
+  const fakeF3D = makeZipZstd([
+    { name: 'FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world', data: worldBuf },
+    { name: 'FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/stream_mesh_000', data: streamBuf }
+  ]);
+
+  const f3dGroup = await parseF3D(fakeF3D);
+  assert(f3dGroup.userData.isF3DMesh && f3dGroup.userData.triangleCount === 12, `Zstd-.f3d geparst (12 Dreiecke, ${f3dGroup.userData.faceCount} Fläche)`);
+  const f3dGrid = voxelizeMesh(f3dGroup, { maxStuds: 8, upAxis: 'z' });
+  assert(f3dGrid.totalVoxels > 50, `Geparstes .f3d-Modell sauber voxelisiert (${f3dGrid.totalVoxels} Voxel)`);
+}
 
 console.log(`\n================================================`);
 console.log(`Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen.`);

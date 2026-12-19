@@ -10,6 +10,7 @@
     "test": "node test/test_core.js"
   },
   "dependencies": {
+    "fzstd": "^0.1.1",
     "jszip": "^3.10.1",
     "lucide-react": "^1.16.0",
     "qrcode": "^1.5.4",

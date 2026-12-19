@@ -25,6 +25,7 @@ import { analyzeStabilityAndBase, applyDisplayBaseplate } from './core/stability
 import { solveBrickLayout } from './core/solver.js';
 import { repairMarkedArea } from './core/areaRepair.js';
 import { generateMosaic } from './core/mosaic.js';
+import { parseF3D } from './core/f3dLoader.js';
 import { getCleanPartName, normalizeSteps, summarizeBricks } from './core/constants.js';
 
 const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 16));
@@ -52,7 +53,7 @@ const DEFAULT_SETTINGS = {
   useDithering: true
 };
 
-const MESH_EXTENSIONS = ['.stl', '.obj', '.gltf', '.glb'];
+const MESH_EXTENSIONS = ['.stl', '.obj', '.gltf', '.glb', '.f3d'];
 
 function isMeshFile(file) {
   const name = (file?.name || '').toLowerCase();
@@ -332,11 +333,15 @@ export default function App() {
         setPhotos([]);
 
         const ext = first.name.split('.').pop().toLowerCase();
-        const upAx = ext === 'stl' ? 'z' : 'y';
+        const upAx = (ext === 'stl' || ext === 'f3d') ? 'z' : 'y';
         setMeshUpAxis(upAx);
         setMeshRotation({ x: 0, y: 0, z: 0 });
 
-        setProgress({ stage: 'mesh_load', percent: 25, message: 'Lade 3D-Geometrie...' });
+        setProgress({
+          stage: 'mesh_load',
+          percent: 25,
+          message: ext === 'f3d' ? 'Entpacke Fusion 360 Datei (.f3d)...' : 'Lade 3D-Geometrie...'
+        });
         await yieldFrame();
 
         const mesh = await load3DFile(first);
@@ -835,9 +840,15 @@ export default function App() {
   );
 }
 
-// 3D File Loader Helper (STL, OBJ, GLTF/GLB)
+// 3D File Loader Helper (STL, OBJ, GLTF/GLB, Fusion 360 F3D)
 async function load3DFile(file) {
   const ext = file.name.split('.').pop().toLowerCase();
+
+  if (ext === 'f3d') {
+    const arrayBuf = await file.arrayBuffer();
+    return await parseF3D(arrayBuf);
+  }
+
   const url = URL.createObjectURL(file);
 
   return new Promise((resolve, reject) => {

@@ -133,7 +133,7 @@ export default function ControlPanel({
           ref={fileInputRef}
           onChange={handleFileInput}
           multiple={mode === '3d'}
-          accept={mode === '3d' ? '.stl,.obj,.gltf,.glb,.png,.jpg,.jpeg,.webp' : '.png,.jpg,.jpeg,.webp'}
+          accept={isMobile ? (mode === 'mosaic' ? 'image/*' : undefined) : (mode === '3d' ? '.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp' : '.png,.jpg,.jpeg,.webp')}
           style={{ display: 'none' }}
         />
         <Upload size={26} color="#38bdf8" />
@@ -142,7 +142,7 @@ export default function ControlPanel({
             {mode === '3d' ? 'Foto(s) oder 3D-Datei' : 'Foto / Bild für Mosaik'}
           </div>
           <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-            {mode === '3d' ? 'Klicken oder hierher ziehen (STL, OBJ, GLB, PNG, JPG)' : 'Klicken oder hierher ziehen (PNG, JPG, WEBP)'}
+            {mode === '3d' ? 'Klicken oder hierher ziehen (STL, OBJ, GLB, F3D, Foto)' : 'Klicken oder hierher ziehen (PNG, JPG, WEBP)'}
           </div>
         </div>
       </div>
