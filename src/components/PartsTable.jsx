@@ -16,18 +16,17 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
 
   return (
     <div style={containerStyle}>
-      {/* Top Header & Search */}
       <div style={{ ...topBarStyle, padding: isMobile ? '12px 14px' : '16px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h2 style={{ fontSize: isMobile ? 16 : 18, fontWeight: 700, color: '#f8fafc', margin: 0 }}>
-            Stückliste (BOM)
+          <h2 style={{ fontSize: isMobile ? 16 : 18, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+            Teileliste
           </h2>
           <span style={badgeStyle}>{totalParts} Teile &bull; {totalWeight.toFixed(1)} g</span>
         </div>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
           <div style={{ ...searchBoxStyle, width: isMobile ? '100%' : 210 }}>
-            <Search size={15} color="#94a3b8" />
+            <Search size={15} color="#64748b" />
             <input
               type="text"
               placeholder="Teil oder Farbe suchen..."
@@ -41,9 +40,8 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
             onClick={() => downloadBOM(partsSummary, 'bricklink', modelName)}
             disabled={partsSummary.length === 0}
             style={{ ...exportBtnStyle, opacity: partsSummary.length === 0 ? 0.5 : 1 }}
-            title="BrickLink Wanted List XML für direkten Import bei BrickLink"
           >
-            <Code size={15} color="#38bdf8" />
+            <Code size={15} color="#0284c7" />
             <span>BrickLink XML</span>
           </button>
 
@@ -51,9 +49,8 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
             onClick={() => downloadBOM(partsSummary, 'gobricks', modelName)}
             disabled={partsSummary.length === 0}
             style={{ ...exportBtnStyle, opacity: partsSummary.length === 0 ? 0.5 : 1 }}
-            title="CSV-Stückliste für alternative Hersteller (GoBricks / Webrick)"
           >
-            <FileSpreadsheet size={15} color="#34d399" />
+            <FileSpreadsheet size={15} color="#059669" />
             <span>GoBricks CSV</span>
           </button>
 
@@ -61,20 +58,18 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
             onClick={() => downloadBOM(partsSummary, 'html', modelName)}
             disabled={partsSummary.length === 0}
             style={{ ...exportBtnStyle, opacity: partsSummary.length === 0 ? 0.5 : 1 }}
-            title="Druckbare HTML-Übersichtstabelle herunterladen"
           >
-            <Printer size={15} color="#a78bfa" />
-            <span>HTML / Drucken</span>
+            <Printer size={15} color="#7c3aed" />
+            <span>Drucken</span>
           </button>
         </div>
       </div>
 
-      {/* Table Content (or Card List on Mobile) */}
       <div style={tableWrapperStyle}>
         {isMobile ? (
           filteredParts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 40, color: '#64748b', fontSize: 13 }}>
-              {partsSummary.length === 0 ? 'Noch kein Modell generiert.' : 'Keine passenden Teile gefunden.'}
+              {partsSummary.length === 0 ? 'Noch kein Modell geladen.' : 'Keine passenden Teile gefunden.'}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12 }}>
@@ -86,84 +81,84 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
                       height: 28,
                       borderRadius: 6,
                       backgroundColor: item.color.hex,
-                      border: '1px solid rgba(255,255,255,0.28)',
+                      border: '1px solid rgba(15,23,42,0.22)',
                       flexShrink: 0
                     }}
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.name}
                     </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                      <span style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{item.partId}</span> &bull; {item.color.name} &bull; {(item.weightEach * item.count).toFixed(1)} g
+                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                      <span style={{ color: '#0284c7', fontFamily: 'monospace', fontWeight: 600 }}>{item.partId}</span> &bull; {item.color.name} &bull; {(item.weightEach * item.count).toFixed(1)} g
                     </div>
                   </div>
-                  <span style={mobileCountPillStyle}>{item.count}x</span>
+                  <span style={mobileCountPillStyle}>{item.count}×</span>
                 </div>
               ))}
             </div>
           )
         ) : (
           <table style={tableStyle}>
-          <thead>
-            <tr style={thRowStyle}>
-              <th style={thStyle}>Farbe</th>
-              <th style={thStyle}>Teilenummer</th>
-              <th style={thStyle}>Bezeichnung</th>
-              <th style={thStyle}>Kategorie</th>
-              <th style={{ ...thStyle, textAlign: 'right' }}>Anzahl</th>
-              <th style={{ ...thStyle, textAlign: 'right' }}>Einzelgewicht</th>
-              <th style={{ ...thStyle, textAlign: 'right' }}>Gesamtgewicht</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredParts.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
-                  {partsSummary.length === 0 ? 'Noch kein Modell generiert.' : 'Keine passenden Teile gefunden.'}
-                </td>
+            <thead>
+              <tr style={thRowStyle}>
+                <th style={thStyle}>Farbe</th>
+                <th style={thStyle}>Teilenummer</th>
+                <th style={thStyle}>Bezeichnung</th>
+                <th style={thStyle}>Kategorie</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Anzahl</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Einzelgewicht</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Gesamtgewicht</th>
               </tr>
-            ) : (
-              filteredParts.map((item, idx) => (
-                <tr key={idx} style={trStyle}>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          width: 16,
-                          height: 16,
-                          borderRadius: 3,
-                          backgroundColor: item.color.hex,
-                          border: '1px solid rgba(255,255,255,0.22)',
-                          display: 'inline-block'
-                        }}
-                      />
-                      <span>{item.color.name}</span>
-                    </div>
-                  </td>
-                  <td style={{ ...tdStyle, fontFamily: 'monospace', color: '#38bdf8' }}>
-                    {item.partId}
-                  </td>
-                  <td style={{ ...tdStyle, fontWeight: 500 }}>
-                    {item.name}
-                  </td>
-                  <td style={{ ...tdStyle, textTransform: 'capitalize', color: '#94a3b8' }}>
-                    {item.category}
-                  </td>
-                  <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 700, color: '#f8fafc' }}>
-                    {item.count}x
-                  </td>
-                  <td style={{ ...tdStyle, textAlign: 'right', color: '#94a3b8' }}>
-                    {Number(item.weightEach).toFixed(2)} g
-                  </td>
-                  <td style={{ ...tdStyle, textAlign: 'right', color: '#cbd5e1' }}>
-                    {(item.weightEach * item.count).toFixed(1)} g
+            </thead>
+            <tbody>
+              {filteredParts.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
+                    {partsSummary.length === 0 ? 'Noch kein Modell geladen.' : 'Keine passenden Teile gefunden.'}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                filteredParts.map((item, idx) => (
+                  <tr key={idx} style={trStyle}>
+                    <td style={tdStyle}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: 3,
+                            backgroundColor: item.color.hex,
+                            border: '1px solid rgba(15,23,42,0.22)',
+                            display: 'inline-block'
+                          }}
+                        />
+                        <span style={{ color: '#0f172a' }}>{item.color.name}</span>
+                      </div>
+                    </td>
+                    <td style={{ ...tdStyle, fontFamily: 'monospace', color: '#0284c7', fontWeight: 600 }}>
+                      {item.partId}
+                    </td>
+                    <td style={{ ...tdStyle, fontWeight: 500, color: '#0f172a' }}>
+                      {item.name}
+                    </td>
+                    <td style={{ ...tdStyle, textTransform: 'capitalize', color: '#64748b' }}>
+                      {item.category}
+                    </td>
+                    <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
+                      {item.count}×
+                    </td>
+                    <td style={{ ...tdStyle, textAlign: 'right', color: '#64748b' }}>
+                      {Number(item.weightEach).toFixed(2)} g
+                    </td>
+                    <td style={{ ...tdStyle, textAlign: 'right', color: '#334155', fontWeight: 500 }}>
+                      {(item.weightEach * item.count).toFixed(1)} g
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         )}
       </div>
     </div>
@@ -173,15 +168,15 @@ export default function PartsTable({ partsSummary = [], modelName = 'BrickStudio
 const containerStyle = {
   flex: 1,
   height: '100%',
-  backgroundColor: '#0f172a',
+  backgroundColor: '#f8fafc',
   display: 'flex',
   flexDirection: 'column',
   overflow: 'hidden'
 };
 
 const topBarStyle = {
-  padding: '16px 24px',
-  borderBottom: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  borderBottom: '1px solid #cbd5e1',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -191,12 +186,12 @@ const topBarStyle = {
 
 const badgeStyle = {
   padding: '3px 10px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#e0f2fe',
+  border: '1px solid #bae6fd',
   borderRadius: 12,
   fontSize: 12,
-  color: '#38bdf8',
-  fontWeight: 600
+  color: '#0369a1',
+  fontWeight: 700
 };
 
 const searchBoxStyle = {
@@ -204,16 +199,15 @@ const searchBoxStyle = {
   alignItems: 'center',
   gap: 8,
   padding: '6px 12px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
-  borderRadius: 6,
-  width: 210
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: 7
 };
 
 const searchInputStyle = {
   background: 'none',
   border: 'none',
-  color: '#f8fafc',
+  color: '#0f172a',
   fontSize: 13,
   outline: 'none',
   width: '100%'
@@ -224,12 +218,12 @@ const exportBtnStyle = {
   alignItems: 'center',
   gap: 6,
   padding: '7px 11px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
-  borderRadius: 6,
-  color: '#f8fafc',
+  backgroundColor: '#ffffff',
+  border: '1px solid #cbd5e1',
+  borderRadius: 7,
+  color: '#0f172a',
   fontSize: 12,
-  fontWeight: 500,
+  fontWeight: 600,
   cursor: 'pointer'
 };
 
@@ -241,12 +235,13 @@ const tableWrapperStyle = {
 const tableStyle = {
   width: '100%',
   borderCollapse: 'collapse',
-  fontSize: 13
+  fontSize: 13,
+  backgroundColor: '#ffffff'
 };
 
 const thRowStyle = {
-  backgroundColor: '#1e293b',
-  borderBottom: '1px solid #334155',
+  backgroundColor: '#f1f5f9',
+  borderBottom: '1px solid #cbd5e1',
   position: 'sticky',
   top: 0
 };
@@ -254,18 +249,18 @@ const thRowStyle = {
 const thStyle = {
   padding: '12px 18px',
   textAlign: 'left',
-  fontWeight: 600,
-  color: '#94a3b8',
+  fontWeight: 700,
+  color: '#475569',
   fontSize: 12
 };
 
 const trStyle = {
-  borderBottom: '1px solid #1e293b'
+  borderBottom: '1px solid #e2e8f0'
 };
 
 const tdStyle = {
   padding: '10px 18px',
-  color: '#cbd5e1'
+  color: '#334155'
 };
 
 const mobilePartCardStyle = {
@@ -273,16 +268,17 @@ const mobilePartCardStyle = {
   alignItems: 'center',
   gap: 10,
   padding: '10px 12px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
-  borderRadius: 10
+  backgroundColor: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: 10,
+  boxShadow: '0 1px 3px rgba(15,23,42,0.04)'
 };
 
 const mobileCountPillStyle = {
   padding: '4px 9px',
-  backgroundColor: 'rgba(56, 189, 248, 0.16)',
-  border: '1px solid rgba(56, 189, 248, 0.35)',
-  color: '#38bdf8',
+  backgroundColor: '#e0f2fe',
+  border: '1px solid #bae6fd',
+  color: '#0369a1',
   borderRadius: 8,
   fontSize: 13,
   fontWeight: 700,

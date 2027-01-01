@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { Settings, Box, BookOpen, ListOrdered, X, AlertCircle, CheckCircle2, Info, Smartphone, Sliders } from 'lucide-react';
+import { Box, BookOpen, ListOrdered, X, AlertCircle, CheckCircle2, Info, Smartphone, Sliders } from 'lucide-react';
 
 import ControlPanel from './components/ControlPanel.jsx';
 import Canvas3D from './components/Canvas3D.jsx';
@@ -12,7 +12,6 @@ import SelectionToolbar from './components/SelectionToolbar.jsx';
 import CostWeightBadge from './components/CostWeightBadge.jsx';
 import PartsTable from './components/PartsTable.jsx';
 import ExportBar from './components/ExportBar.jsx';
-import SettingsModal from './components/SettingsModal.jsx';
 import MobileConnectModal from './components/MobileConnectModal.jsx';
 import { useIsMobile } from './hooks/useIsMobile.js';
 
@@ -26,17 +25,20 @@ import { solveBrickLayout } from './core/solver.js';
 import { repairMarkedArea } from './core/areaRepair.js';
 import { generateMosaic } from './core/mosaic.js';
 import { parseF3D } from './core/f3dLoader.js';
+import { parseLDraw } from './core/ldrawLoader.js';
 import { getCleanPartName, normalizeSteps, summarizeBricks } from './core/constants.js';
 
 const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 16));
 
 const DEFAULT_SETTINGS = {
-  maxStuds: 32,
+  stylePreset: 'standard', // 'standard' | 'organic' | 'fine'
+  maxStuds: 36,
   infillMode: 'hollow',
-  brickRatio: 0.7,
-  useSlopes: true,
+  brickRatio: 0.75,
+  useSlopes: false,
+  useCheeseSlopes: false,
   useTiles: true,
-  showSupports: true,
+  showSupports: false,
   addBaseplate: false,
   allowExoticColors: false,
   defaultColorHex: '#A0A5A9',
@@ -54,10 +56,11 @@ const DEFAULT_SETTINGS = {
 };
 
 const MESH_EXTENSIONS = ['.stl', '.obj', '.gltf', '.glb', '.f3d'];
+const LDRAW_EXTENSIONS = ['.ldr', '.mpd'];
 
-function isMeshFile(file) {
+function hasExt(file, list) {
   const name = (file?.name || '').toLowerCase();
-  return MESH_EXTENSIONS.some((ext) => name.endsWith(ext));
+  return list.some((ext) => name.endsWith(ext));
 }
 
 function readFileAsDataUrl(file) {
@@ -71,19 +74,17 @@ function readFileAsDataUrl(file) {
 
 export default function App() {
   const { isMobile } = useIsMobile(768);
-  const [activeTab, setActiveTab] = useState('studio'); // desktop: 'studio' | 'instructions' | 'bom'
-  const [mobileTab, setMobileTab] = useState('create'); // mobile: 'create' | 'studio' | 'instructions' | 'bom'
-  const [mode, setMode] = useState('3d'); // '3d' | 'mosaic'
+  const [activeTab, setActiveTab] = useState('studio');
+  const [mobileTab, setMobileTab] = useState('studio');
+  const [mode, setMode] = useState('3d');
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('brick_studio_api_key') || '');
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMobileConnectOpen, setIsMobileConnectOpen] = useState(false);
 
-  // Source state
-  const [sourceType, setSourceType] = useState(null); // null | 'photo' | 'mesh' | 'mosaic'
+  // Source state: null | 'ldr' | 'photo' | 'mesh' | 'mosaic'
+  const [sourceType, setSourceType] = useState(null);
   const [modelName, setModelName] = useState('BrickStudio_Model');
-  const [photos, setPhotos] = useState([]); // [{ id, name, rawUrl, cutoutUrl }]
+  const [photos, setPhotos] = useState([]);
   const [meshUpAxis, setMeshUpAxis] = useState('y');
   const [meshRotation, setMeshRotation] = useState({ x: 0, y: 0, z: 0 });
   const [hasNativeColors, setHasNativeColors] = useState(true);
@@ -92,13 +93,11 @@ export default function App() {
   const mosaicFileRef = useRef(null);
   const voxelCacheRef = useRef({ signature: '', grid: null, stability: null });
 
-  // Generation & UI status
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [progress, setProgress] = useState({ stage: 'idle', percent: 0, message: '' });
-  const [toast, setToast] = useState(null); // { type: 'info' | 'warning' | 'error' | 'success', message }
+  const [toast, setToast] = useState(null);
 
-  // Model output & undo/redo history
   const [modelData, setModelData] = useState(null);
   const [modelVersion, setModelVersion] = useState(0);
   const [stabilityData, setStabilityData] = useState(null);
@@ -106,7 +105,6 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [future, setFuture] = useState([]);
 
-  // Area selection & brush
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [brushRadius, setBrushRadius] = useState(0);
   const [markedKeys, setMarkedKeys] = useState(new Set());
@@ -115,7 +113,7 @@ export default function App() {
     setToast({ type, message });
     setTimeout(() => {
       setToast((curr) => (curr && curr.message === message ? null : curr));
-    }, 5500);
+    }, 5200);
   }, []);
 
   const pushUndoSnapshot = useCallback((prevModel) => {
@@ -124,23 +122,26 @@ export default function App() {
     setFuture([]);
   }, []);
 
-  const handleSaveApiKey = (key) => {
-    setApiKey(key);
-    localStorage.setItem('brick_studio_api_key', key);
-    showToast('success', key ? 'API-Key lokal gespeichert.' : 'API-Key entfernt (Gratis-Offline-Modus aktiv).');
-  };
-
   const handleSettingChange = (key, value) => {
-    setSettings((prev) => {
-      const next = { ...prev, [key]: value };
-      return next;
-    });
+    setSettings((prev) => ({ ...prev, [key]: value }));
     if (key !== 'showSupports') {
       setIsDirty(true);
     }
   };
 
-  // Run solver over prepared voxel grid (reuses cached voxel grid when only solver options changed)
+  const handleStylePresetChange = (presetId) => {
+    setSettings((prev) => {
+      if (presetId === 'organic') {
+        return { ...prev, stylePreset: 'organic', brickRatio: 0.6, useSlopes: true, useCheeseSlopes: true, useTiles: true };
+      }
+      if (presetId === 'fine') {
+        return { ...prev, stylePreset: 'fine', brickRatio: 0.25, useSlopes: false, useCheeseSlopes: false, useTiles: true };
+      }
+      return { ...prev, stylePreset: 'standard', brickRatio: 0.75, useSlopes: false, useCheeseSlopes: false, useTiles: true };
+    });
+    setIsDirty(true);
+  };
+
   const run3DPipeline = useCallback(async ({
     mesh,
     cfg,
@@ -170,10 +171,10 @@ export default function App() {
     if (!forceRevoxelize && voxelCacheRef.current.grid && voxelCacheRef.current.signature === voxSig) {
       workingGrid = voxelCacheRef.current.grid;
       stability = voxelCacheRef.current.stability;
-      setProgress({ stage: 'solving', percent: 75, message: 'Optimiere Steine-Layout & Verbund...' });
+      setProgress({ stage: 'solving', percent: 75, message: 'Optimiere Steine-Layout...' });
       await yieldFrame();
     } else {
-      setProgress({ stage: 'voxelizing', percent: 55, message: 'Voxelung & LDU-Rasterung...' });
+      setProgress({ stage: 'voxelizing', percent: 52, message: 'Voxelung & Glas-Erkennung...' });
       await yieldFrame();
 
       const rawVoxels = voxelizeMesh(mesh, {
@@ -189,11 +190,11 @@ export default function App() {
 
       setHasNativeColors(Boolean(rawVoxels.hasNativeColors));
 
-      setProgress({ stage: 'infill', percent: 72, message: 'Berechne Hohlräume, Stützen & Standfestigkeit...' });
+      setProgress({ stage: 'infill', percent: 70, message: 'Prüfe Stabilität & schwebende Teile...' });
       await yieldFrame();
 
       const infilled = applyInfill(rawVoxels, cfg.infillMode);
-      const withSupports = generateSupports(infilled);
+      const withSupports = generateSupports(infilled, { mode: 'islands' });
       stability = analyzeStabilityAndBase(withSupports);
 
       workingGrid = cfg.addBaseplate
@@ -209,13 +210,14 @@ export default function App() {
 
     setStabilityData(stability);
 
-    setProgress({ stage: 'solving', percent: 88, message: 'Optimiere Steine-Layout, Schrägen & Verbund...' });
+    setProgress({ stage: 'solving', percent: 88, message: 'Baue Steine-Verbund...' });
     await yieldFrame();
 
     const solved = solveBrickLayout(workingGrid, {
       brickRatio: cfg.brickRatio,
       seed,
       useSlopes: cfg.useSlopes,
+      useCheeseSlopes: cfg.useCheeseSlopes,
       useTiles: cfg.useTiles
     });
 
@@ -226,17 +228,16 @@ export default function App() {
     setFuture([]);
     setMarkedKeys(new Set());
     setIsDirty(false);
-    setProgress({ stage: 'done', percent: 100, message: 'Modell fertig!' });
+    setProgress({ stage: 'done', percent: 100, message: 'Fertig!' });
   }, []);
 
-  // Process uploaded photo list into 3D model
   const processPhotosPipeline = useCallback(async (photoItems, cfg, seed = 42) => {
     if (!photoItems || photoItems.length === 0) return;
 
     setProgress({
       stage: 'bg_removal',
       percent: 18,
-      message: cfg.removeBg ? 'Stelle Objekt(e) automatisch frei...' : 'Bereite Foto(s) vor...'
+      message: cfg.removeBg ? 'Stelle Objekt frei...' : 'Bereite Foto vor...'
     });
     await yieldFrame();
 
@@ -254,12 +255,13 @@ export default function App() {
     const primaryUrl = processed[0].cutoutUrl;
     const extraUrls = processed.slice(1).map((p) => p.cutoutUrl);
 
-    setProgress({ stage: 'photo_to_3d', percent: 36, message: 'Erzeuge 3D-Geometrie aus Foto(s)...' });
+    setProgress({ stage: 'photo_to_3d', percent: 36, message: 'Erzeuge 3D-Form aus Foto...' });
     await yieldFrame();
 
+    const savedApiKey = localStorage.getItem('brick_studio_api_key') || '';
     const { mesh, usedFallback, fallbackReason } = await convertPhotoTo3D(primaryUrl, {
       additionalImages: extraUrls,
-      apiKey,
+      apiKey: savedApiKey,
       orientation: cfg.photoOrientation,
       depthScale: cfg.depthScale,
       onProgress: (p) => setProgress(p)
@@ -284,11 +286,10 @@ export default function App() {
       seed,
       forceRevoxelize: true
     });
-  }, [apiKey, run3DPipeline, showToast]);
+  }, [run3DPipeline, showToast]);
 
-  // Process mosaic image
   const processMosaicPipeline = useCallback(async (imgSource, cfg) => {
-    setProgress({ stage: 'mosaic', percent: 45, message: 'Erzeuge Mosaik, Grundplatte & Dithering...' });
+    setProgress({ stage: 'mosaic', percent: 45, message: 'Erzeuge Mosaik...' });
     await yieldFrame();
 
     const result = await generateMosaic(imgSource, {
@@ -311,13 +312,12 @@ export default function App() {
     setProgress({ stage: 'done', percent: 100, message: 'Mosaik fertig!' });
   }, []);
 
-  // Main file upload handler (supports 1 file or multiple photos)
   const handleFilesUpload = async (fileList) => {
     const files = Array.isArray(fileList) ? fileList : [fileList];
     if (files.length === 0) return;
 
     setIsProcessing(true);
-    setProgress({ stage: 'upload', percent: 8, message: 'Datei wird analysiert...' });
+    setProgress({ stage: 'upload', percent: 10, message: 'Datei wird geladen...' });
     setMarkedKeys(new Set());
     setIsSelectionMode(false);
 
@@ -326,11 +326,28 @@ export default function App() {
       const baseName = first.name.replace(/\.[^.]+$/, '') || 'BrickStudio_Model';
       setModelName(baseName);
 
-      if (isMeshFile(first)) {
-        // Always switch to 3D mode if user drops a 3D CAD file
+      if (hasExt(first, LDRAW_EXTENSIONS)) {
+        const text = await first.text();
+        const parsed = parseLDraw(text, { fallbackName: baseName });
+        rawMeshRef.current = null;
+        mosaicFileRef.current = null;
+        setPhotos([]);
+        setSourceType('ldr');
+        setModelName(parsed.modelName || baseName);
+        setModelData(parsed);
+        setStabilityData(null);
+        setModelVersion((v) => v + 1);
+        setActiveStep(Math.max(0, (parsed.maxSteps || 1) - 1));
+        setHistory([]);
+        setFuture([]);
+        setIsDirty(false);
+        if (isMobile) setMobileTab('studio');
+        showToast('success', `MOC „${parsed.modelName || baseName}“ geladen (${parsed.totalParts} Teile, ${parsed.maxSteps} Bauschritte).`);
+      } else if (hasExt(first, MESH_EXTENSIONS)) {
         setMode('3d');
         setSourceType('mesh');
         setPhotos([]);
+        mosaicFileRef.current = null;
 
         const ext = first.name.split('.').pop().toLowerCase();
         const upAx = (ext === 'stl' || ext === 'f3d') ? 'z' : 'y';
@@ -340,7 +357,7 @@ export default function App() {
         setProgress({
           stage: 'mesh_load',
           percent: 25,
-          message: ext === 'f3d' ? 'Entpacke Fusion 360 Datei (.f3d)...' : 'Lade 3D-Geometrie...'
+          message: ext === 'f3d' ? 'Entpacke Fusion .f3d...' : 'Lade 3D-Geometrie...'
         });
         await yieldFrame();
 
@@ -356,7 +373,7 @@ export default function App() {
           forceRevoxelize: true
         });
         if (isMobile) setMobileTab('studio');
-        showToast('success', `3D-Modell „${first.name}“ erfolgreich konvertiert.`);
+        showToast('success', `„${first.name}“ erfolgreich umgewandelt.`);
       } else if (mode === 'mosaic') {
         setSourceType('mosaic');
         mosaicFileRef.current = first;
@@ -364,8 +381,8 @@ export default function App() {
         if (isMobile) setMobileTab('studio');
         showToast('success', `Mosaik aus „${first.name}“ erstellt.`);
       } else {
-        // 3D Mode + 1..N smartphone photo(s)
         setSourceType('photo');
+        mosaicFileRef.current = first;
         const loadedPhotos = [];
         for (let i = 0; i < files.length; i++) {
           const url = await readFileAsDataUrl(files[i]);
@@ -379,22 +396,42 @@ export default function App() {
         setPhotos(loadedPhotos);
         await processPhotosPipeline(loadedPhotos, settings, 42);
         if (isMobile) setMobileTab('studio');
-        showToast(
-          'success',
-          loadedPhotos.length > 1
-            ? `${loadedPhotos.length} Fotos zu 3D-Klemmbausteinmodell kombiniert.`
-            : 'Foto erfolgreich in 3D-Klemmbausteinmodell umgewandelt.'
-        );
+        showToast('success', loadedPhotos.length > 1 ? `${loadedPhotos.length} Fotos kombiniert.` : 'Foto umgewandelt.');
       }
     } catch (err) {
       console.error(err);
-      showToast('error', `Fehler beim Verarbeiten: ${err.message}`);
+      showToast('error', `Fehler beim Öffnen: ${err.message}`);
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Add extra photos (back/side views) in 3D Photo Mode
+  const handleModeChange = async (nextMode) => {
+    setMode(nextMode);
+    setIsDirty(true);
+    if (nextMode === 'mosaic' && mosaicFileRef.current) {
+      setSourceType('mosaic');
+      setIsProcessing(true);
+      try {
+        await processMosaicPipeline(mosaicFileRef.current, settings);
+      } catch (err) {
+        showToast('error', err.message);
+      } finally {
+        setIsProcessing(false);
+      }
+    } else if (nextMode === '3d' && photos.length > 0) {
+      setSourceType('photo');
+      setIsProcessing(true);
+      try {
+        await processPhotosPipeline(photos, settings, 42);
+      } catch (err) {
+        showToast('error', err.message);
+      } finally {
+        setIsProcessing(false);
+      }
+    }
+  };
+
   const handleAddMorePhotos = async (files) => {
     if (!files || files.length === 0) return;
     setIsProcessing(true);
@@ -402,19 +439,14 @@ export default function App() {
       const additions = [];
       for (let i = 0; i < files.length; i++) {
         const url = await readFileAsDataUrl(files[i]);
-        additions.push({
-          id: `photo_${Date.now()}_${i}`,
-          name: files[i].name,
-          rawUrl: url,
-          cutoutUrl: null
-        });
+        additions.push({ id: `photo_${Date.now()}_${i}`, name: files[i].name, rawUrl: url, cutoutUrl: null });
       }
       const combined = [...photos, ...additions].slice(0, 4);
       setPhotos(combined);
       await processPhotosPipeline(combined, settings, 42);
-      showToast('success', 'Zusatzfoto hinzugefügt und Modell neu berechnet.');
+      showToast('success', 'Zusatzfoto hinzugefügt.');
     } catch (err) {
-      showToast('error', `Fehler beim Hinzufügen: ${err.message}`);
+      showToast('error', err.message);
     } finally {
       setIsProcessing(false);
     }
@@ -434,13 +466,9 @@ export default function App() {
     }
   };
 
-  // Rotate 3D mesh 90° around X / Y / Z
   const handleRotateMesh = async (axis) => {
     if (!rawMeshRef.current || sourceType !== 'mesh') return;
-    const nextRot = {
-      ...meshRotation,
-      [axis]: (meshRotation[axis] + 1) % 4
-    };
+    const nextRot = { ...meshRotation, [axis]: (meshRotation[axis] + 1) % 4 };
     setMeshRotation(nextRot);
     setIsProcessing(true);
     try {
@@ -459,18 +487,15 @@ export default function App() {
     }
   };
 
-  // Regenerate (works in BOTH 3D Mesh, 3D Photo, AND 2D Mosaic mode!)
   const handleRegenerate = async (customSeed = null) => {
-    if (isProcessing) return;
+    if (isProcessing || sourceType === 'ldr') return;
     const seed = customSeed !== null ? customSeed : Math.floor(Math.random() * 100000);
     setIsProcessing(true);
     try {
       if (mode === 'mosaic' && mosaicFileRef.current) {
         await processMosaicPipeline(mosaicFileRef.current, settings);
-        if (isMobile) setMobileTab('studio');
       } else if (sourceType === 'photo' && photos.length > 0) {
         await processPhotosPipeline(photos, settings, seed);
-        if (isMobile) setMobileTab('studio');
       } else if (rawMeshRef.current) {
         await run3DPipeline({
           mesh: rawMeshRef.current,
@@ -480,8 +505,8 @@ export default function App() {
           seed,
           forceRevoxelize: isDirty
         });
-        if (isMobile) setMobileTab('studio');
       }
+      if (isMobile) setMobileTab('studio');
     } catch (err) {
       console.error(err);
       showToast('error', `Neuberechnung fehlgeschlagen: ${err.message}`);
@@ -490,7 +515,6 @@ export default function App() {
     }
   };
 
-  // One-click Display Baseplate from stability warning badge
   const handleAddBaseplate = async () => {
     const nextSettings = { ...settings, addBaseplate: true };
     setSettings(nextSettings);
@@ -505,7 +529,7 @@ export default function App() {
         seed: 42,
         forceRevoxelize: true
       });
-      showToast('success', 'Stabiler Display-Sockel wurde unter das Modell gesetzt.');
+      showToast('success', 'Display-Sockel hinzugefügt.');
     } catch (err) {
       showToast('error', err.message);
     } finally {
@@ -513,12 +537,11 @@ export default function App() {
     }
   };
 
-  // Brush / Selection marking
-  const handleMarkBricks = useCallback((keys, mode = 'add') => {
+  const handleMarkBricks = useCallback((keys, markMode = 'add') => {
     setMarkedKeys((prev) => {
       const next = new Set(prev);
       for (const k of keys) {
-        if (mode === 'toggle') {
+        if (markMode === 'toggle') {
           if (next.has(k)) next.delete(k);
           else next.add(k);
         } else {
@@ -529,7 +552,6 @@ export default function App() {
     });
   }, []);
 
-  // Area Repair actions ('repack' | 'plates' | 'recolor' | 'delete')
   const handleRepackMarkedArea = (action = 'repack', color = null) => {
     if (!modelData || markedKeys.size === 0) return;
     pushUndoSnapshot(modelData);
@@ -545,20 +567,9 @@ export default function App() {
     setModelData(nextModel);
     setActiveStep((prev) => Math.min(prev, Math.max(0, (nextModel.maxSteps || 1) - 1)));
     setMarkedKeys(new Set());
-    if (action !== 'recolor') {
-      setIsSelectionMode(false);
-    }
-
-    const msgMap = {
-      repack: 'Markierter Bereich wurde neu gepackt.',
-      plates: 'Markierter Bereich wurde feiner in Plates unterteilt.',
-      recolor: `Markierte Steine in ${color?.name || ''} umgefärbt.`,
-      delete: 'Markierte Steine wurden gelöscht.'
-    };
-    showToast('info', msgMap[action] || 'Bereich aktualisiert.');
+    if (action !== 'recolor') setIsSelectionMode(false);
   };
 
-  // Individual brick inspector: delete
   const handleDeleteBrick = (key) => {
     if (!modelData) return;
     pushUndoSnapshot(modelData);
@@ -569,23 +580,16 @@ export default function App() {
     setActiveStep((prev) => Math.min(prev, Math.max(0, (summary.maxSteps || 1) - 1)));
   };
 
-  // Individual brick inspector: recolor
   const handleChangeBrickColor = (key, newColor) => {
     if (!modelData || !newColor) return;
     pushUndoSnapshot(modelData);
-    const updated = modelData.placedBricks.map((b) => {
-      if (b.key !== key) return b;
-      return {
-        ...b,
-        color: newColor,
-        name: `${getCleanPartName(b)} (${newColor.name})`
-      };
-    });
+    const updated = modelData.placedBricks.map((b) => (
+      b.key !== key ? b : { ...b, color: newColor, name: `${getCleanPartName(b)} (${newColor.name})` }
+    ));
     const summary = summarizeBricks(updated);
     setModelData({ ...modelData, ...summary });
   };
 
-  // Undo / Redo
   const handleUndo = () => {
     if (history.length === 0 || !modelData) return;
     const prev = history[history.length - 1];
@@ -604,55 +608,71 @@ export default function App() {
     setMarkedKeys(new Set());
   };
 
-  const hasSource = mode === 'mosaic'
-    ? Boolean(mosaicFileRef.current)
-    : Boolean(rawMeshRef.current || photos.length > 0);
+  const hasSource = sourceType === 'ldr'
+    ? Boolean(modelData?.placedBricks?.length)
+    : (mode === 'mosaic' ? Boolean(mosaicFileRef.current) : Boolean(rawMeshRef.current || photos.length > 0));
 
   const currentViewTab = isMobile ? mobileTab : activeTab;
 
   return (
     <div style={appContainerStyle}>
-      {/* TOP NAVBAR */}
+      {/* Clean Bright Header */}
       <header style={{ ...headerStyle, height: isMobile ? 52 : 56, padding: isMobile ? '0 12px' : '0 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10, minWidth: 0 }}>
-          <div style={{ ...logoIconStyle, width: isMobile ? 28 : 32, height: isMobile ? 28 : 32, flexShrink: 0 }}>
-            <Box size={isMobile ? 17 : 20} color="#ffffff" />
+          <div style={{ ...logoIconStyle, width: isMobile ? 28 : 30, height: isMobile ? 28 : 30, flexShrink: 0 }}>
+            <Box size={isMobile ? 16 : 18} color="#ffffff" />
           </div>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: isMobile ? 14 : 15, fontWeight: 700, margin: 0, color: '#f8fafc', whiteSpace: 'nowrap' }}>
-              Brick Studio <span style={{ color: '#38bdf8' }}>AI</span>
-            </h1>
+            <div style={{ fontSize: isMobile ? 14 : 15, fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap', lineHeight: 1.1 }}>
+              Brick Studio
+            </div>
             {!isMobile && (
-              <div style={{ fontSize: 10, color: '#94a3b8' }}>Universal Klemmbaustein-Generator</div>
+              <div style={{ fontSize: 11, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 220 }}>
+                {modelData ? modelName : 'Klemmbaustein-Viewer & Generator'}
+              </div>
             )}
           </div>
         </div>
 
-        {/* Desktop View Tabs */}
+        {/* Desktop Navigation Tabs */}
         {!isMobile && (
           <div style={navTabsStyle}>
             {[
-              { id: 'studio', label: '3D-Studio', Icon: Box },
+              { id: 'studio', label: '3D-Ansicht', Icon: Box },
               { id: 'instructions', label: 'Bauanleitung', Icon: BookOpen },
-              { id: 'bom', label: 'Stückliste', Icon: ListOrdered }
-            ].map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActiveTab(id)}
-                style={{
-                  ...tabBtnStyle,
-                  backgroundColor: activeTab === id ? '#1e293b' : 'transparent',
-                  color: activeTab === id ? '#38bdf8' : '#94a3b8'
-                }}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-              </button>
-            ))}
+              { id: 'bom', label: 'Teileliste', Icon: ListOrdered }
+            ].map(({ id, label, Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  style={{
+                    ...tabBtnStyle,
+                    backgroundColor: active ? '#ffffff' : 'transparent',
+                    color: active ? '#0284c7' : '#475569',
+                    boxShadow: active ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none'
+                  }}
+                >
+                  <Icon size={15} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 10, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          {!isMobile && (
+            <button
+              onClick={() => setIsMobileConnectOpen(true)}
+              style={mobileConnectBtnStyle}
+              title="Per QR-Code auf dem Handy öffnen"
+            >
+              <Smartphone size={15} />
+              <span>Handy</span>
+            </button>
+          )}
           <ExportBar
             placedBricks={modelData?.placedBricks}
             modelData={modelData}
@@ -660,60 +680,48 @@ export default function App() {
             showSupports={settings.showSupports}
             isMobile={isMobile}
           />
-          {!isMobile && (
-            <button
-              onClick={() => setIsMobileConnectOpen(true)}
-              style={mobileConnectBtnStyle}
-              title="Brick Studio per QR-Code auf dem Handy öffnen"
-            >
-              <Smartphone size={15} />
-              <span>Handy / QR</span>
-            </button>
-          )}
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            style={iconBtnStyle}
-            title="KI-Einstellungen (API-Key)"
-          >
-            <Settings size={17} />
-          </button>
         </div>
       </header>
 
-      {/* NON-BLOCKING TOAST NOTIFICATION */}
+      {/* Toast Notification */}
       {toast && (
         <div
           style={{
             ...toastStyle,
-            top: isMobile ? 60 : 68,
+            top: isMobile ? 60 : 66,
             width: isMobile ? 'calc(100vw - 24px)' : 'auto',
             borderColor: toastColors[toast.type]?.border,
-            backgroundColor: toastColors[toast.type]?.bg
+            backgroundColor: toastColors[toast.type]?.bg,
+            color: toastColors[toast.type]?.color
           }}
         >
-          {toast.type === 'error' ? <AlertCircle size={16} color="#fca5a5" /> :
-            toast.type === 'success' ? <CheckCircle2 size={16} color="#86efac" /> :
-            <Info size={16} color="#fde68a" />}
+          {toast.type === 'error' ? <AlertCircle size={16} color="#dc2626" /> :
+            toast.type === 'success' ? <CheckCircle2 size={16} color="#059669" /> :
+            <Info size={16} color="#0284c7" />}
           <span style={{ flex: 1 }}>{toast.message}</span>
-          <button onClick={() => setToast(null)} style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer' }}>
+          <button onClick={() => setToast(null)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
             <X size={14} />
           </button>
         </div>
       )}
 
-      {/* MAIN VIEWPORT BODY */}
+      {/* Main Viewport Body */}
       <div style={bodyStyle}>
         {(!isMobile || mobileTab === 'create') && (
           <ControlPanel
             mode={mode}
-            onModeChange={(nextMode) => {
-              setMode(nextMode);
-              setIsDirty(true);
-            }}
+            onModeChange={handleModeChange}
             settings={settings}
             onSettingChange={handleSettingChange}
+            onStylePresetChange={handleStylePresetChange}
             onFilesUpload={handleFilesUpload}
             sourceType={sourceType}
+            modelName={modelName}
+            modelData={modelData}
+            onOpenInstructions={() => {
+              if (isMobile) setMobileTab('instructions');
+              else setActiveTab('instructions');
+            }}
             hasNativeColors={hasNativeColors}
             photos={photos}
             onAddMorePhotos={handleAddMorePhotos}
@@ -764,6 +772,7 @@ export default function App() {
                     <div style={{ position: 'absolute', bottom: isMobile ? 12 : 22, left: '50%', transform: 'translateX(-50%)', zIndex: 20 }}>
                       <SelectionToolbar
                         hasModel={Boolean(modelData?.placedBricks?.length)}
+                        canReseed={sourceType !== 'ldr'}
                         isSelectionMode={isSelectionMode}
                         onToggleSelectionMode={() => setIsSelectionMode((v) => !v)}
                         brushRadius={brushRadius}
@@ -789,6 +798,7 @@ export default function App() {
                     onStepChange={setActiveStep}
                     placedBricks={modelData?.placedBricks}
                     modelData={modelData}
+                    modelName={modelName}
                     isMobile={isMobile}
                   />
                 )}
@@ -798,12 +808,12 @@ export default function App() {
         )}
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation */}
       {isMobile && (
         <nav style={mobileBottomNavStyle}>
           {[
-            { id: 'create', label: 'Erstellen', Icon: Sliders },
-            { id: 'studio', label: '3D-Studio', Icon: Box },
+            { id: 'create', label: 'Datei', Icon: Sliders },
+            { id: 'studio', label: '3D', Icon: Box },
             { id: 'instructions', label: 'Anleitung', Icon: BookOpen },
             { id: 'bom', label: 'Teile', Icon: ListOrdered }
           ].map(({ id, label, Icon }) => {
@@ -812,25 +822,15 @@ export default function App() {
               <button
                 key={id}
                 onClick={() => setMobileTab(id)}
-                style={{
-                  ...mobileNavBtnStyle,
-                  color: active ? '#38bdf8' : '#94a3b8'
-                }}
+                style={{ ...mobileNavBtnStyle, color: active ? '#0284c7' : '#64748b' }}
               >
                 <Icon size={19} />
-                <span style={{ fontSize: 10, fontWeight: active ? 700 : 500 }}>{label}</span>
+                <span style={{ fontSize: 10.5, fontWeight: active ? 700 : 500 }}>{label}</span>
               </button>
             );
           })}
         </nav>
       )}
-
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        apiKey={apiKey}
-        onSaveApiKey={handleSaveApiKey}
-      />
 
       <MobileConnectModal
         isOpen={isMobileConnectOpen}
@@ -840,7 +840,6 @@ export default function App() {
   );
 }
 
-// 3D File Loader Helper (STL, OBJ, GLTF/GLB, Fusion 360 F3D)
 async function load3DFile(file) {
   const ext = file.name.split('.').pop().toLowerCase();
 
@@ -850,7 +849,6 @@ async function load3DFile(file) {
   }
 
   const url = URL.createObjectURL(file);
-
   return new Promise((resolve, reject) => {
     const cleanup = () => URL.revokeObjectURL(url);
     if (ext === 'stl') {
@@ -877,21 +875,21 @@ async function load3DFile(file) {
       }, undefined, (e) => { cleanup(); reject(e); });
     } else {
       cleanup();
-      reject(new Error('Nicht unterstütztes 3D-Format: ' + ext));
+      reject(new Error('Nicht unterstütztes Dateiformat: ' + ext));
     }
   });
 }
 
 const toastColors = {
-  error: { bg: 'rgba(127, 29, 29, 0.96)', border: '#ef4444' },
-  warning: { bg: 'rgba(120, 53, 15, 0.96)', border: '#f59e0b' },
-  success: { bg: 'rgba(20, 83, 45, 0.96)', border: '#22c55e' },
-  info: { bg: 'rgba(15, 23, 42, 0.96)', border: '#38bdf8' }
+  error: { bg: '#fef2f2', border: '#fca5a5', color: '#991b1b' },
+  warning: { bg: '#fffbeb', border: '#fcd34d', color: '#92400e' },
+  success: { bg: '#ecfdf5', border: '#6ee7b7', color: '#065f46' },
+  info: { bg: '#f0f9ff', border: '#7dd3fc', color: '#0c4a6e' }
 };
 
 const toastStyle = {
   position: 'fixed',
-  top: 68,
+  top: 66,
   left: '50%',
   transform: 'translateX(-50%)',
   display: 'flex',
@@ -900,12 +898,11 @@ const toastStyle = {
   padding: '10px 16px',
   border: '1px solid',
   borderRadius: 10,
-  color: '#f8fafc',
   fontSize: 13,
-  fontWeight: 500,
-  boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+  fontWeight: 600,
+  boxShadow: '0 10px 28px rgba(15, 23, 42, 0.14)',
   zIndex: 2000,
-  maxWidth: 560
+  maxWidth: 540
 };
 
 const appContainerStyle = {
@@ -913,7 +910,7 @@ const appContainerStyle = {
   height: '100dvh',
   display: 'flex',
   flexDirection: 'column',
-  backgroundColor: '#0b1220',
+  backgroundColor: '#eef2f7',
   overflow: 'hidden'
 };
 
@@ -921,12 +918,12 @@ const mobileConnectBtnStyle = {
   display: 'flex',
   alignItems: 'center',
   gap: 5,
-  padding: '6px 10px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  padding: '7px 11px',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
   borderRadius: 8,
-  color: '#38bdf8',
-  fontSize: 12,
+  color: '#334155',
+  fontSize: 12.5,
   fontWeight: 600,
   cursor: 'pointer',
   whiteSpace: 'nowrap'
@@ -935,8 +932,8 @@ const mobileConnectBtnStyle = {
 const mobileBottomNavStyle = {
   height: 'calc(58px + env(safe-area-inset-bottom))',
   paddingBottom: 'env(safe-area-inset-bottom)',
-  backgroundColor: '#0f172a',
-  borderTop: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  borderTop: '1px solid #cbd5e1',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-around',
@@ -959,8 +956,8 @@ const mobileNavBtnStyle = {
 
 const headerStyle = {
   height: 56,
-  backgroundColor: '#0f172a',
-  borderBottom: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  borderBottom: '1px solid #cbd5e1',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -971,10 +968,8 @@ const headerStyle = {
 };
 
 const logoIconStyle = {
-  width: 32,
-  height: 32,
-  backgroundColor: '#e02424',
-  borderRadius: 6,
+  backgroundColor: '#dc2626',
+  borderRadius: 7,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center'
@@ -982,34 +977,22 @@ const logoIconStyle = {
 
 const navTabsStyle = {
   display: 'flex',
-  backgroundColor: '#020617',
+  backgroundColor: '#f1f5f9',
   padding: 3,
-  borderRadius: 8,
-  border: '1px solid #1e293b',
-  gap: 4
+  borderRadius: 9,
+  border: '1px solid #e2e8f0',
+  gap: 3
 };
 
 const tabBtnStyle = {
   display: 'flex',
   alignItems: 'center',
   gap: 6,
-  padding: '6px 13px',
+  padding: '6px 14px',
   border: 'none',
-  borderRadius: 6,
+  borderRadius: 7,
   fontSize: 13,
   fontWeight: 600,
-  cursor: 'pointer'
-};
-
-const iconBtnStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 8,
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
-  borderRadius: 8,
-  color: '#cbd5e1',
   cursor: 'pointer'
 };
 

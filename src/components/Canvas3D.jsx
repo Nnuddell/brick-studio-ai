@@ -101,7 +101,7 @@ export default function Canvas3D({
     const height = Math.max(1, el.clientHeight);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1220);
+    scene.background = new THREE.Color(0xeef2f7);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 1, 5000);
@@ -115,7 +115,7 @@ export default function Canvas3D({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.02;
     rendererRef.current = renderer;
     el.appendChild(renderer.domElement);
 
@@ -127,11 +127,11 @@ export default function Canvas3D({
     controls.maxDistance = 2500;
     controlsRef.current = controls;
 
-    // 3-Point Studio Lighting for realistic glossy ABS brick look
-    const hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x1e293b, 0.9);
+    // Bright BrickLink-Studio 3-point lighting for crisp glossy ABS bricks
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbeafe, 1.15);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.25);
     keyLight.position.set(180, 320, 220);
     keyLight.castShadow = true;
     const shadowRes = mobileGpu ? 1024 : 2048;
@@ -147,18 +147,18 @@ export default function Canvas3D({
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
     rimLight.position.set(-200, 140, -180);
     scene.add(rimLight);
 
-    // Subtle ground grid + shadow receiver plane
-    const grid = new THREE.GridHelper(640, 80, 0x334155, 0x162033);
+    // Subtle bright studio grid + soft shadow receiver plane
+    const grid = new THREE.GridHelper(640, 80, 0xcbd5e1, 0xe2e8f0);
     grid.position.y = -0.1;
     scene.add(grid);
 
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(1200, 1200),
-      new THREE.ShadowMaterial({ opacity: 0.28 })
+      new THREE.ShadowMaterial({ opacity: 0.16 })
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = -0.05;
@@ -183,37 +183,45 @@ export default function Canvas3D({
       slopeGeos,
       opaqueMat: new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.28,
-        metalness: 0.04
+        roughness: 0.24,
+        metalness: 0.03
+      }),
+      glassMat: new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.08,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false
       }),
       highlightMat: new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.24,
-        metalness: 0.05,
-        emissive: new THREE.Color(0x1e40af),
-        emissiveIntensity: 0.28
+        roughness: 0.2,
+        metalness: 0.04,
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: 0.16
       }),
       markedMat: new THREE.MeshStandardMaterial({
         color: 0xef4444,
         roughness: 0.25,
         metalness: 0.05,
         emissive: new THREE.Color(0x991b1b),
-        emissiveIntensity: 0.55
+        emissiveIntensity: 0.45
       }),
       ghostMat: new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.45,
+        roughness: 0.48,
         metalness: 0.0,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.26,
         depthWrite: false
       }),
       supportMat: new THREE.MeshStandardMaterial({
-        color: 0xdbeafe,
+        color: 0xbae6fd,
         roughness: 0.12,
         metalness: 0.05,
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.3,
         depthWrite: false
       }),
       shadowPlaneGeo: shadowPlane.geometry,
@@ -250,6 +258,7 @@ export default function Canvas3D({
         sh.roundBodyGeo.dispose();
         Object.values(sh.slopeGeos).forEach((g) => g.dispose());
         sh.opaqueMat.dispose();
+        sh.glassMat.dispose();
         sh.highlightMat.dispose();
         sh.markedMat.dispose();
         sh.ghostMat.dispose();
@@ -349,15 +358,18 @@ export default function Canvas3D({
     // Bucket instances by (geometryType, materialBucket)
     const buckets = {
       opaqueBox: [],
+      glassBox: [],
       highlightBox: [],
       markedBox: [],
       ghostBox: [],
       supportBox: [],
       opaqueRound: [],
+      glassRound: [],
       highlightRound: [],
       markedRound: [],
       ghostRound: [],
       opaqueStud: [],
+      glassStud: [],
       highlightStud: [],
       markedStud: [],
       ghostStud: [],
@@ -377,12 +389,17 @@ export default function Canvas3D({
       const isMarked = markedKeys.has(b.key);
       const isCurrentStep = activeStep !== null && (b.step ?? 0) === activeStep;
       const isPastStep = activeStep !== null && (b.step ?? 0) < activeStep;
+      const isGlass = Boolean(b.color?.isTrans) && !b.isSupport;
 
       const matBucket = isMarked
         ? 'marked'
         : (b.isSupport
             ? 'support'
-            : (isPastStep ? 'ghost' : (isCurrentStep ? 'highlight' : 'opaque')));
+            : (isPastStep
+                ? 'ghost'
+                : (isGlass
+                    ? 'glass'
+                    : (isCurrentStep ? 'highlight' : 'opaque'))));
 
       const bw = b.width * STUD_MM;
       const bh = b.heightPlates * PLATE_MM;
@@ -392,13 +409,18 @@ export default function Canvas3D({
       const pz = b.y * STUD_MM + bd / 2 - centerZ;
       const hex = isMarked ? '#ef4444' : (b.color?.hex || '#ffffff');
 
-      const entry = { brick: b, px, py, pz, sx: bw - 0.18, sy: bh - 0.14, sz: bd - 0.18, hex };
+      const entry = { brick: b, px, py, pz, sx: bw - 0.24, sy: bh - 0.12, sz: bd - 0.24, hex };
 
-      if (b.category === 'round_plate' || b.category === 'round_tile') {
-        entry.sx = 1;
-        entry.sz = 1;
+      if (b.category === 'round_plate' || b.category === 'round_tile' || b.category === 'round_brick') {
+        entry.sx = Math.min(b.width, b.depth);
+        entry.sz = Math.min(b.width, b.depth);
         const bk = `${matBucket === 'support' ? 'ghost' : matBucket}Round`;
         buckets[bk].push(entry);
+      } else if (b.category === 'panel') {
+        const isThinX = b.width === 1 && b.depth >= b.width;
+        entry.sx = isThinX ? STUD_MM * 0.34 : bw - 0.22;
+        entry.sz = isThinX ? bd - 0.22 : (b.depth === 1 ? STUD_MM * 0.34 : bd - 0.22);
+        buckets[`${matBucket}Box`].push(entry);
       } else if (b.category === 'slope') {
         const geoKey = `${b.type === 'SLOPE_30_1x1' ? '30' : '45'}_${b.slopeDir || 'S'}`;
         const sk = `${geoKey}__${matBucket}`;
@@ -408,13 +430,12 @@ export default function Canvas3D({
         buckets[`${matBucket}Box`].push(entry);
       }
 
-      // Collect visible uncovered studs (skip smooth tiles & 30° cheese slopes)
-      if (b.category !== 'tile' && b.category !== 'round_tile' && b.type !== 'SLOPE_30_1x1') {
+      // Collect visible uncovered studs (skip smooth tiles, panels & 30° cheese slopes)
+      if (b.category !== 'tile' && b.category !== 'round_tile' && b.category !== 'panel' && b.type !== 'SLOPE_30_1x1') {
         const highCheck = b.category === 'slope' ? getSlopeHighChecker(b) : null;
         for (let sx = 0; sx < b.width; sx++) {
           for (let sy = 0; sy < b.depth; sy++) {
             if (highCheck && !highCheck(sx, sy)) continue;
-            // In normal full view skip covered studs; in ghosted view only skip if occupied by visible brick
             if (occupied.has(`${b.x + sx},${b.y + sy},${b.z + b.heightPlates}`)) continue;
             buckets[`${matBucket}Stud`].push({
               brick: b,
@@ -437,6 +458,7 @@ export default function Canvas3D({
     const matForBucket = (name) => {
       if (name === 'marked') return sh.markedMat;
       if (name === 'highlight') return sh.highlightMat;
+      if (name === 'glass') return sh.glassMat;
       if (name === 'ghost') return sh.ghostMat;
       if (name === 'support') return sh.supportMat;
       return sh.opaqueMat;
@@ -473,19 +495,22 @@ export default function Canvas3D({
 
     // Boxes
     addInstanced(sh.boxGeo, sh.opaqueMat, buckets.opaqueBox, true, true, true);
+    addInstanced(sh.boxGeo, sh.glassMat, buckets.glassBox, false, false, true);
     addInstanced(sh.boxGeo, sh.highlightMat, buckets.highlightBox, true, true, true);
     addInstanced(sh.boxGeo, sh.markedMat, buckets.markedBox, false, false, false);
     addInstanced(sh.boxGeo, sh.ghostMat, buckets.ghostBox, false, false, true);
     addInstanced(sh.boxGeo, sh.supportMat, buckets.supportBox, false, false, false);
 
-    // Round mosaic plates/tiles
+    // Round mosaic plates/tiles/bricks
     addInstanced(sh.roundBodyGeo, sh.opaqueMat, buckets.opaqueRound, true, true, true);
+    addInstanced(sh.roundBodyGeo, sh.glassMat, buckets.glassRound, false, false, true);
     addInstanced(sh.roundBodyGeo, sh.highlightMat, buckets.highlightRound, true, true, true);
     addInstanced(sh.roundBodyGeo, sh.markedMat, buckets.markedRound, false, false, false);
     addInstanced(sh.roundBodyGeo, sh.ghostMat, buckets.ghostRound, false, false, true);
 
     // Studs
     addInstanced(sh.studGeo, sh.opaqueMat, buckets.opaqueStud, true, true, true);
+    addInstanced(sh.studGeo, sh.glassMat, buckets.glassStud, false, false, true);
     addInstanced(sh.studGeo, sh.highlightMat, buckets.highlightStud, false, true, true);
     addInstanced(sh.studGeo, sh.markedMat, buckets.markedStud, false, false, false);
     addInstanced(sh.studGeo, sh.ghostMat, buckets.ghostStud, false, false, true);
@@ -679,23 +704,23 @@ export default function Canvas3D({
             onPointerDown={(e) => e.stopPropagation()}
             style={{
               ...emptyCardStyle,
-              padding: isMobile ? '24px 20px' : '32px 36px',
+              padding: isMobile ? '24px 20px' : '34px 40px',
               margin: isMobile ? 16 : 0,
               pointerEvents: 'auto'
             }}
           >
             <div style={emptyIconWrapStyle}>
-              <Upload size={isMobile ? 28 : 34} color="#38bdf8" />
+              <Upload size={isMobile ? 28 : 32} color="#0284c7" />
             </div>
-            <h2 style={{ margin: '12px 0 6px', fontSize: isMobile ? 17 : 20, fontWeight: 700, color: '#f8fafc' }}>
-              Bereit für dein erstes Modell
+            <h2 style={{ margin: '14px 0 6px', fontSize: isMobile ? 18 : 21, fontWeight: 700, color: '#0f172a' }}>
+              Klemmbaustein-Modell öffnen
             </h2>
-            <p style={{ margin: 0, fontSize: 13, color: '#94a3b8', lineHeight: 1.5, maxWidth: 360 }}>
+            <p style={{ margin: 0, fontSize: 13.5, color: '#475569', lineHeight: 1.55, maxWidth: 360 }}>
               {isMobile
-                ? 'Fotografiere einen Gegenstand mit der Kamera oder wähle ein Bild / eine 3D-Datei (STL, OBJ, GLB, F3D).'
-                : <>Ziehe eine <strong>3D-Datei</strong> (STL, OBJ, GLB, F3D), ein oder mehrere <strong>Fotos</strong> oder ein <strong>Bild</strong> hierher.</>}
+                ? 'Öffne eine fertige .ldr-Bauanleitung, eine 3D-Datei (F3D, STL, GLB) oder fotografiere ein Objekt.'
+                : <>Ziehe eine <strong>.ldr / .mpd</strong> (MOC / Studio), eine <strong>3D-Datei</strong> (F3D, STL, OBJ, GLB) oder ein <strong>Foto</strong> hierher.</>}
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 16, width: '100%' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 18, width: '100%' }}>
               <input
                 ref={cameraInputRef}
                 type="file"
@@ -708,23 +733,23 @@ export default function Canvas3D({
                 ref={filePickInputRef}
                 type="file"
                 multiple
-                accept={isMobile ? undefined : '.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp'}
+                accept={isMobile ? undefined : '.ldr,.mpd,.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp'}
                 onChange={handlePickedFiles}
                 style={{ display: 'none' }}
               />
               <button
-                onClick={() => cameraInputRef.current && cameraInputRef.current.click()}
+                onClick={() => filePickInputRef.current && filePickInputRef.current.click()}
                 style={emptyPrimaryBtnStyle}
               >
-                <Camera size={16} />
-                <span>Kamera öffnen</span>
+                <Upload size={16} />
+                <span>Datei öffnen</span>
               </button>
               <button
-                onClick={() => filePickInputRef.current && filePickInputRef.current.click()}
+                onClick={() => cameraInputRef.current && cameraInputRef.current.click()}
                 style={emptySecondaryBtnStyle}
               >
-                <Upload size={16} />
-                <span>Datei / Galerie</span>
+                <Camera size={16} />
+                <span>Kamera</span>
               </button>
             </div>
           </div>
@@ -767,42 +792,42 @@ export default function Canvas3D({
                   left: 12,
                   right: 12,
                   bottom: 72,
-                  backgroundColor: 'rgba(15, 23, 42, 0.97)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.97)',
                   backdropFilter: 'blur(10px)',
-                  border: '1px solid #334155',
+                  border: '1px solid #cbd5e1',
                   borderRadius: 12,
                   padding: 14,
-                  boxShadow: '0 12px 32px rgba(0,0,0,0.65)',
+                  boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)',
                   zIndex: 100,
                   fontSize: 12,
-                  color: '#f8fafc'
+                  color: '#0f172a'
                 }
               : {
                   position: 'fixed',
                   left: Math.min(window.innerWidth - 260, Math.max(12, popupPos.x + 12)),
                   top: Math.min(window.innerHeight - 280, Math.max(12, popupPos.y + 12)),
-                  backgroundColor: 'rgba(15, 23, 42, 0.96)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.97)',
                   backdropFilter: 'blur(10px)',
-                  border: '1px solid #334155',
+                  border: '1px solid #cbd5e1',
                   borderRadius: 10,
                   padding: 14,
-                  width: 244,
-                  boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
+                  width: 248,
+                  boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)',
                   zIndex: 100,
                   fontSize: 12,
-                  color: '#f8fafc'
+                  color: '#0f172a'
                 }
           }
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 6 }}>
             <div>
               <div style={{ fontWeight: 700, fontSize: 13 }}>{getCleanPartName(inspectedBrick)}</div>
-              <div style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
-                Teil <span style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{inspectedBrick.partId}</span> &bull; {inspectedBrick.width}×{inspectedBrick.depth} &bull; Ebene {inspectedBrick.z + 1}
+              <div style={{ color: '#64748b', fontSize: 11, marginTop: 2 }}>
+                Teil <span style={{ color: '#0284c7', fontFamily: 'monospace', fontWeight: 600 }}>{inspectedBrick.partId}</span> &bull; {inspectedBrick.width}×{inspectedBrick.depth} &bull; Ebene {inspectedBrick.z + 1}
               </div>
-              <div style={{ color: '#cbd5e1', fontSize: 11, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: inspectedBrick.color?.hex, border: '1px solid rgba(255,255,255,0.3)' }} />
-                {inspectedBrick.color?.name}
+              <div style={{ color: '#334155', fontSize: 11, marginTop: 3, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ width: 11, height: 11, borderRadius: 2, backgroundColor: inspectedBrick.color?.hex, border: '1px solid rgba(15,23,42,0.2)' }} />
+                <span>{inspectedBrick.color?.name}{inspectedBrick.color?.isTrans ? ' (Transparent)' : ''}</span>
               </div>
             </div>
             <button onClick={() => setInspectedBrick(null)} style={closeIconBtn}>
@@ -810,7 +835,7 @@ export default function Canvas3D({
             </button>
           </div>
 
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#94a3b8', marginTop: 10, marginBottom: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#64748b', marginTop: 10, marginBottom: 6 }}>
             Farbe ändern:
           </div>
           <div style={swatchGridStyle}>
@@ -827,7 +852,7 @@ export default function Canvas3D({
                   height: 18,
                   borderRadius: 4,
                   backgroundColor: c.hex,
-                  border: inspectedBrick.color?.id === c.id ? '2px solid #38bdf8' : '1px solid rgba(255,255,255,0.22)',
+                  border: inspectedBrick.color?.id === c.id ? '2px solid #0284c7' : '1px solid rgba(15,23,42,0.2)',
                   cursor: 'pointer',
                   padding: 0
                 }}
@@ -868,20 +893,20 @@ const emptyCardStyle = {
   flexDirection: 'column',
   alignItems: 'center',
   textAlign: 'center',
-  padding: '32px 36px',
-  borderRadius: 16,
-  backgroundColor: 'rgba(15, 23, 42, 0.78)',
-  backdropFilter: 'blur(8px)',
-  border: '1px solid #334155',
-  boxShadow: '0 20px 50px rgba(0,0,0,0.4)'
+  padding: '34px 40px',
+  borderRadius: 18,
+  backgroundColor: 'rgba(255, 255, 255, 0.92)',
+  backdropFilter: 'blur(10px)',
+  border: '1px solid #cbd5e1',
+  boxShadow: '0 18px 48px rgba(15, 23, 42, 0.12)'
 };
 
 const emptyIconWrapStyle = {
-  width: 64,
-  height: 64,
+  width: 62,
+  height: 62,
   borderRadius: 16,
-  backgroundColor: 'rgba(56, 189, 248, 0.12)',
-  border: '1px solid rgba(56, 189, 248, 0.3)',
+  backgroundColor: '#e0f2fe',
+  border: '1px solid #bae6fd',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center'
@@ -892,12 +917,12 @@ const emptyPrimaryBtnStyle = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: 7,
-  padding: '10px 16px',
+  padding: '10px 18px',
   backgroundColor: '#0284c7',
-  border: '1px solid #38bdf8',
-  borderRadius: 8,
+  border: '1px solid #0284c7',
+  borderRadius: 9,
   color: '#ffffff',
-  fontSize: 13,
+  fontSize: 13.5,
   fontWeight: 600,
   cursor: 'pointer'
 };
@@ -908,11 +933,11 @@ const emptySecondaryBtnStyle = {
   justifyContent: 'center',
   gap: 7,
   padding: '10px 16px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #475569',
-  borderRadius: 8,
-  color: '#e2e8f0',
-  fontSize: 13,
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: 9,
+  color: '#0f172a',
+  fontSize: 13.5,
   fontWeight: 600,
   cursor: 'pointer'
 };
@@ -922,15 +947,16 @@ const hintPillStyle = {
   top: 66,
   left: '50%',
   transform: 'translateX(-50%)',
-  padding: '5px 14px',
+  padding: '6px 14px',
   borderRadius: 20,
-  backgroundColor: 'rgba(239, 68, 68, 0.2)',
-  border: '1px solid rgba(239, 68, 68, 0.5)',
-  color: '#fecaca',
+  backgroundColor: '#fef2f2',
+  border: '1px solid #fca5a5',
+  color: '#b91c1c',
   fontSize: 12,
   fontWeight: 600,
   pointerEvents: 'none',
-  zIndex: 15
+  zIndex: 15,
+  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)'
 };
 
 const resetCamBtnStyle = {
@@ -941,21 +967,22 @@ const resetCamBtnStyle = {
   alignItems: 'center',
   gap: 6,
   padding: '7px 12px',
-  backgroundColor: 'rgba(15, 23, 42, 0.88)',
+  backgroundColor: 'rgba(255, 255, 255, 0.92)',
   backdropFilter: 'blur(8px)',
-  border: '1px solid #334155',
+  border: '1px solid #cbd5e1',
   borderRadius: 8,
-  color: '#cbd5e1',
+  color: '#334155',
   fontSize: 12,
-  fontWeight: 500,
+  fontWeight: 600,
   cursor: 'pointer',
-  zIndex: 20
+  zIndex: 20,
+  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)'
 };
 
 const closeIconBtn = {
   background: 'none',
   border: 'none',
-  color: '#94a3b8',
+  color: '#64748b',
   cursor: 'pointer',
   padding: 2
 };
@@ -972,10 +999,10 @@ const deleteBtnStyle = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: 6,
-  padding: '6px 10px',
-  backgroundColor: 'rgba(239, 68, 68, 0.18)',
-  border: '1px solid #ef4444',
-  color: '#fca5a5',
+  padding: '7px 10px',
+  backgroundColor: '#fef2f2',
+  border: '1px solid #fca5a5',
+  color: '#b91c1c',
   borderRadius: 6,
   fontSize: 12,
   fontWeight: 600,

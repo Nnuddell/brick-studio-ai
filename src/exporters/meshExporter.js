@@ -64,17 +64,38 @@ export function exportToSTL(placedBricks) {
     const bd = b.depth * STUD_MM;
     const bh = b.heightPlates * PLATE_MM;
 
-    if (b.category === 'round_plate' || b.category === 'round_tile') {
+    if (b.category === 'round_plate' || b.category === 'round_tile' || b.category === 'round_brick') {
       const cx = bx + bw / 2;
       const cy = by + bd / 2;
-      addClosedCylinderTriangles(triangles, cx, cy, bz, STUD_MM * 0.48, bh, 16);
+      const cylR = Math.min(bw, bd) * 0.48;
+      addClosedCylinderTriangles(triangles, cx, cy, bz, cylR, bh, 16);
 
-      if (b.category === 'round_plate') {
-        const covered = occupied.has(`${b.x},${b.y},${b.z + b.heightPlates}`);
-        if (!covered) {
-          addClosedCylinderTriangles(triangles, cx, cy, bz + bh, STUD_RADIUS, STUD_HEIGHT, 12);
+      if (b.category !== 'round_tile') {
+        for (let sx = 0; sx < b.width; sx++) {
+          for (let sy = 0; sy < b.depth; sy++) {
+            if (occupied.has(`${b.x + sx},${b.y + sy},${b.z + b.heightPlates}`)) continue;
+            addClosedCylinderTriangles(
+              triangles,
+              bx + (sx + 0.5) * STUD_MM,
+              by + (sy + 0.5) * STUD_MM,
+              bz + bh,
+              STUD_RADIUS,
+              STUD_HEIGHT,
+              12
+            );
+          }
         }
       }
+      continue;
+    }
+
+    if (b.category === 'panel') {
+      const isThinX = b.width === 1 && b.depth >= b.width;
+      const pw = isThinX ? STUD_MM * 0.34 : bw;
+      const pd = isThinX ? bd : (b.depth === 1 ? STUD_MM * 0.34 : bd);
+      const ox = bx + (bw - pw) / 2;
+      const oy = by + (bd - pd) / 2;
+      addBoxTriangles(triangles, ox, oy, bz, pw, pd, bh);
       continue;
     }
 
@@ -352,14 +373,15 @@ export function exportToGLB(placedBricks, options = {}) {
   const matCache = new Map();
   const getMat = (brick) => {
     const hex = brick.color?.hex || '#A0A5A9';
-    const key = `${hex}_${brick.isSupport ? 't' : 'o'}`;
+    const isTrans = Boolean(brick.isSupport || brick.color?.isTrans);
+    const key = `${hex}_${isTrans ? 't' : 'o'}`;
     if (!matCache.has(key)) {
       matCache.set(key, new THREE.MeshStandardMaterial({
         color: new THREE.Color(hex),
-        roughness: brick.isSupport ? 0.15 : 0.35,
-        metalness: 0.05,
-        transparent: !!brick.isSupport,
-        opacity: brick.isSupport ? 0.35 : 1.0
+        roughness: isTrans ? 0.1 : 0.3,
+        metalness: isTrans ? 0.08 : 0.04,
+        transparent: isTrans,
+        opacity: brick.isSupport ? 0.32 : (brick.color?.opacity ?? (isTrans ? 0.44 : 1.0))
       }));
     }
     return matCache.get(key);
@@ -390,8 +412,14 @@ export function exportToGLB(placedBricks, options = {}) {
     const mat = getMat(b);
 
     let bodyGeo;
-    if (b.category === 'round_plate' || b.category === 'round_tile') {
-      bodyGeo = new THREE.CylinderGeometry(STUD_MM * 0.48, STUD_MM * 0.48, bh - 0.12, 16);
+    if (b.category === 'round_plate' || b.category === 'round_tile' || b.category === 'round_brick') {
+      const r = Math.min(bw, bd) * 0.48;
+      bodyGeo = new THREE.CylinderGeometry(r, r, bh - 0.12, 16);
+    } else if (b.category === 'panel') {
+      const isThinX = b.width === 1 && b.depth >= b.width;
+      const pw = isThinX ? STUD_MM * 0.34 : bw - 0.18;
+      const pd = isThinX ? bd - 0.18 : (b.depth === 1 ? STUD_MM * 0.34 : bd - 0.18);
+      bodyGeo = new THREE.BoxGeometry(pw, bh - 0.12, pd);
     } else if (b.category === 'slope') {
       bodyGeo = createSlopeGeometry(bw - 0.12, bd - 0.12, bh - 0.12, b.slopeDir || 'S', b.type === 'SLOPE_30_1x1');
     } else {
@@ -404,7 +432,7 @@ export function exportToGLB(placedBricks, options = {}) {
     root.add(mesh);
 
     // Add uncovered studs
-    if (b.category !== 'tile' && b.category !== 'round_tile' && b.type !== 'SLOPE_30_1x1') {
+    if (b.category !== 'tile' && b.category !== 'round_tile' && b.category !== 'panel' && b.type !== 'SLOPE_30_1x1') {
       const high = b.category === 'slope' ? getSlopeHighRange(b) : null;
       for (let sx = 0; sx < b.width; sx++) {
         for (let sy = 0; sy < b.depth; sy++) {

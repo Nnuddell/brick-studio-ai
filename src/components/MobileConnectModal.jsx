@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { X, Smartphone, Wifi, Copy, Check, ShieldAlert } from 'lucide-react';
+import { X, Smartphone, Globe, Wifi, Copy, Check, ShieldAlert } from 'lucide-react';
 
 export default function MobileConnectModal({ isOpen, onClose }) {
   const [urls, setUrls] = useState([]);
@@ -8,6 +8,7 @@ export default function MobileConnectModal({ isOpen, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [isLocalMode, setIsLocalMode] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -22,9 +23,11 @@ export default function MobileConnectModal({ isOpen, onClose }) {
       host.startsWith('10.') ||
       /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
 
+    setIsLocalMode(isLocalHost);
+
     if (!isLocalHost) {
       const publicUrl = window.location.href.split('#')[0].split('?')[0];
-      setUrls([{ name: 'Öffentliche Adresse', address: host, url: publicUrl }]);
+      setUrls([{ name: 'GitHub Pages', address: host, url: publicUrl }]);
       setSelectedUrl(publicUrl);
       setLoading(false);
       return;
@@ -83,7 +86,7 @@ export default function MobileConnectModal({ isOpen, onClose }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback: ignore silently
+      // ignore clipboard errors
     }
   };
 
@@ -92,17 +95,16 @@ export default function MobileConnectModal({ isOpen, onClose }) {
       <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
         <div style={headerStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Smartphone size={20} color="#38bdf8" />
-            <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Auf dem Handy öffnen</h3>
+            <Smartphone size={19} color="#0284c7" />
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Auf dem Handy öffnen</h3>
           </div>
           <button onClick={onClose} style={closeBtnStyle}><X size={18} /></button>
         </div>
 
         <div style={bodyStyle}>
-          {/* QR Code Card */}
           <div style={qrWrapperStyle}>
             {loading || !qrDataUrl ? (
-              <div style={{ width: 200, height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569', fontSize: 13 }}>
+              <div style={{ width: 200, height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: 13 }}>
                 Erzeuge QR-Code...
               </div>
             ) : (
@@ -114,10 +116,9 @@ export default function MobileConnectModal({ isOpen, onClose }) {
             )}
           </div>
 
-          {/* Interface selector if multiple LAN IPs exist */}
           {urls.length > 1 && (
             <div style={{ width: '100%' }}>
-              <label style={{ display: 'block', fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>Netzwerkadresse wählen</label>
+              <label style={{ display: 'block', fontSize: 11, color: '#64748b', marginBottom: 4 }}>Netzwerkadresse wählen</label>
               <select
                 value={selectedUrl}
                 onChange={(e) => setSelectedUrl(e.target.value)}
@@ -130,29 +131,31 @@ export default function MobileConnectModal({ isOpen, onClose }) {
             </div>
           )}
 
-          {/* URL Copy Box */}
           <div style={urlBoxStyle}>
-            <Wifi size={15} color="#38bdf8" style={{ flexShrink: 0 }} />
+            {isLocalMode
+              ? <Wifi size={15} color="#0284c7" style={{ flexShrink: 0 }} />
+              : <Globe size={15} color="#0284c7" style={{ flexShrink: 0 }} />}
             <span style={urlTextStyle}>{selectedUrl}</span>
             <button onClick={handleCopy} style={copyBtnStyle}>
-              {copied ? <Check size={14} color="#4ade80" /> : <Copy size={14} />}
+              {copied ? <Check size={14} color="#059669" /> : <Copy size={14} />}
               <span>{copied ? 'Kopiert!' : 'Kopieren'}</span>
             </button>
           </div>
 
-          {/* Instructions */}
           <ol style={stepsStyle}>
-            <li>Handy und PC mit <strong>demselben WLAN</strong> verbinden.</li>
+            {isLocalMode && <li>Handy und PC mit <strong>demselben WLAN</strong> verbinden.</li>}
             <li>Handykamera auf den QR-Code richten und Link öffnen.</li>
             <li>Tipp: Im Handy-Browser <strong>„Zum Home-Bildschirm hinzufügen“</strong> wählen, um Brick Studio wie eine App zu nutzen.</li>
           </ol>
 
-          <div style={firewallNoteStyle}>
-            <ShieldAlert size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>
-              <strong>Falls der Link auf dem Handy nicht lädt:</strong> Prüfe die Windows-Firewall und erlaube Node.js im <em>privaten Netzwerk</em>.
-            </span>
-          </div>
+          {isLocalMode && (
+            <div style={firewallNoteStyle}>
+              <ShieldAlert size={16} color="#d97706" style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>
+                <strong>Falls der Link lokal nicht lädt:</strong> Prüfe die Windows-Firewall oder nutze die GitHub-Pages-URL direkt.
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -162,7 +165,7 @@ export default function MobileConnectModal({ isOpen, onClose }) {
 const overlayStyle = {
   position: 'fixed',
   inset: 0,
-  backgroundColor: 'rgba(0, 0, 0, 0.72)',
+  backgroundColor: 'rgba(15, 23, 42, 0.45)',
   backdropFilter: 'blur(4px)',
   display: 'flex',
   alignItems: 'center',
@@ -172,19 +175,19 @@ const overlayStyle = {
 };
 
 const modalStyle = {
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  border: '1px solid #cbd5e1',
   borderRadius: 14,
   width: '100%',
-  maxWidth: 440,
+  maxWidth: 420,
   maxHeight: '90dvh',
   overflowY: 'auto',
-  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)'
+  boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.22)'
 };
 
 const headerStyle = {
-  padding: '15px 20px',
-  borderBottom: '1px solid #334155',
+  padding: '14px 18px',
+  borderBottom: '1px solid #e2e8f0',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between'
@@ -193,7 +196,7 @@ const headerStyle = {
 const closeBtnStyle = {
   background: 'none',
   border: 'none',
-  color: '#94a3b8',
+  color: '#64748b',
   cursor: 'pointer',
   padding: 4
 };
@@ -208,18 +211,19 @@ const bodyStyle = {
 
 const qrWrapperStyle = {
   backgroundColor: '#ffffff',
-  padding: 12,
+  padding: 10,
   borderRadius: 12,
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)'
+  border: '1px solid #e2e8f0',
+  boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)'
 };
 
 const selectStyle = {
   width: '100%',
   padding: '8px 10px',
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 6,
-  color: '#f8fafc',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: 7,
+  color: '#0f172a',
   fontSize: 12
 };
 
@@ -228,17 +232,17 @@ const urlBoxStyle = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  padding: '9px 10px',
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
+  padding: '8px 10px',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
   borderRadius: 8
 };
 
 const urlTextStyle = {
   flex: 1,
   fontFamily: 'monospace',
-  fontSize: 13,
-  color: '#e2e8f0',
+  fontSize: 12.5,
+  color: '#0f172a',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap'
@@ -249,11 +253,12 @@ const copyBtnStyle = {
   alignItems: 'center',
   gap: 4,
   padding: '5px 9px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #475569',
+  backgroundColor: '#ffffff',
+  border: '1px solid #cbd5e1',
   borderRadius: 6,
-  color: '#f8fafc',
+  color: '#334155',
   fontSize: 12,
+  fontWeight: 600,
   cursor: 'pointer',
   flexShrink: 0
 };
@@ -262,7 +267,7 @@ const stepsStyle = {
   width: '100%',
   paddingLeft: 18,
   fontSize: 13,
-  color: '#cbd5e1',
+  color: '#475569',
   lineHeight: 1.55,
   display: 'flex',
   flexDirection: 'column',
@@ -274,10 +279,10 @@ const firewallNoteStyle = {
   display: 'flex',
   gap: 8,
   padding: '10px 12px',
-  backgroundColor: 'rgba(245, 158, 11, 0.1)',
-  border: '1px solid rgba(245, 158, 11, 0.3)',
+  backgroundColor: '#fffbeb',
+  border: '1px solid #fcd34d',
   borderRadius: 8,
   fontSize: 12,
-  color: '#fde68a',
+  color: '#92400e',
   lineHeight: 1.4
 };

@@ -9,6 +9,7 @@ export default function StepByStepGuide({
   onStepChange,
   placedBricks = [],
   modelData = null,
+  modelName = 'BrickStudio_Model',
   isMobile = false
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -20,6 +21,17 @@ export default function StepByStepGuide({
 
   const safeMax = Math.max(1, maxSteps || 1);
   const clampedStep = Math.max(0, Math.min(safeMax - 1, currentStep || 0));
+
+  useEffect(() => {
+    if (isMobile) return;
+    const onKeyDown = (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key === 'ArrowLeft') onStepChange((s) => Math.max(0, s - 1));
+      else if (e.key === 'ArrowRight') onStepChange((s) => Math.min(safeMax - 1, s + 1));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobile, safeMax, onStepChange]);
 
   useEffect(() => {
     let timer;
@@ -58,6 +70,7 @@ export default function StepByStepGuide({
   }, [placedBricks, clampedStep]);
 
   const totalStepBricks = currentStepParts.reduce((s, p) => s + p.count, 0);
+  const stepTitle = modelData?.stepTitles?.[clampedStep] || '';
 
   if (!placedBricks || placedBricks.length === 0) {
     return null;
@@ -65,21 +78,21 @@ export default function StepByStepGuide({
 
   return (
     <>
-      {/* 1. TEILEBOX (Collapsible pill on mobile so 3D view stays clear!) */}
+      {/* Teilebox */}
       <div
         style={{
           ...calloutBoxStyle,
           top: isMobile ? 12 : 16,
           left: isMobile ? 12 : 16,
           width: isMobile ? (isPartsExpanded ? 'calc(100vw - 72px)' : 'auto') : 300,
-          maxHeight: isMobile ? 220 : 280,
+          maxHeight: isMobile ? 220 : 300,
           padding: isMobile && !isPartsExpanded ? '7px 10px' : '12px 14px'
         }}
       >
         <div
           style={{
             ...calloutHeaderStyle,
-            borderBottom: isPartsExpanded ? '1px solid #334155' : 'none',
+            borderBottom: isPartsExpanded ? '1px solid #e2e8f0' : 'none',
             paddingBottom: isPartsExpanded ? 8 : 0,
             marginBottom: isPartsExpanded ? 8 : 0
           }}
@@ -88,22 +101,26 @@ export default function StepByStepGuide({
             onClick={() => isMobile && setIsPartsExpanded((v) => !v)}
             style={headerToggleBtnStyle}
           >
-            <Box size={15} color="#38bdf8" />
-            <span style={{ fontWeight: 700, fontSize: 12, color: '#f8fafc' }}>
-              {isMobile ? `Schritt ${clampedStep + 1} (${totalStepBricks} Teile)` : `Schritt ${clampedStep + 1} – Teile`}
+            <Box size={15} color="#0284c7" />
+            <span style={{ fontWeight: 700, fontSize: 12.5, color: '#0f172a' }}>
+              {isMobile ? `Schritt ${clampedStep + 1} (${totalStepBricks})` : `Schritt ${clampedStep + 1} – Teile`}
             </span>
-            {isMobile && (isPartsExpanded ? <ChevronUp size={14} color="#94a3b8" /> : <ChevronDown size={14} color="#94a3b8" />)}
+            {isMobile && (isPartsExpanded ? <ChevronUp size={14} color="#64748b" /> : <ChevronDown size={14} color="#64748b" />)}
           </button>
 
           <button
-            onClick={() => openPrintableInstructions(placedBricks, modelData)}
+            onClick={() => openPrintableInstructions(placedBricks, modelData, modelName)}
             style={printBtnStyle}
-            title="Komplette druckbare Bauanleitung als HTML/PDF öffnen"
+            title="Druckbare Bauanleitung (HTML / PDF) öffnen"
           >
             <Printer size={13} />
-            {!isMobile && <span>Drucken / PDF</span>}
+            {!isMobile && <span>PDF</span>}
           </button>
         </div>
+
+        {stepTitle && isPartsExpanded && (
+          <div style={stepTitleStyle}>{stepTitle}</div>
+        )}
 
         {isPartsExpanded && (
           currentStepParts.length === 0 ? (
@@ -114,23 +131,23 @@ export default function StepByStepGuide({
             <div style={calloutItemsContainerStyle}>
               {currentStepParts.map((item, idx) => (
                 <div key={idx} style={calloutItemStyle}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                     <span
                       style={{
                         width: 14,
                         height: 14,
                         borderRadius: 3,
                         backgroundColor: item.color.hex,
-                        border: '1px solid rgba(255,255,255,0.3)',
+                        border: '1px solid rgba(15,23,42,0.25)',
                         display: 'inline-block',
                         flexShrink: 0
                       }}
                     />
-                    <span style={{ fontSize: 12, color: '#cbd5e1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.name} <span style={{ color: '#94a3b8' }}>({item.color.name})</span>
+                    <span style={{ fontSize: 12, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.name} <span style={{ color: '#64748b' }}>({item.color.name})</span>
                     </span>
                   </div>
-                  <span style={countPillStyle}>{item.count}x</span>
+                  <span style={countPillStyle}>{item.count}×</span>
                 </div>
               ))}
             </div>
@@ -138,7 +155,7 @@ export default function StepByStepGuide({
         )}
       </div>
 
-      {/* 2. BOTTOM STEP PLAYER CONTROLS */}
+      {/* Bottom Step Player Controls */}
       <div
         style={{
           ...bottomControlsStyle,
@@ -151,8 +168,8 @@ export default function StepByStepGuide({
         <button
           onClick={() => onStepChange(Math.max(0, clampedStep - 1))}
           disabled={clampedStep <= 0}
-          style={{ ...playerBtnStyle, width: isMobile ? 32 : 34, height: isMobile ? 32 : 34, opacity: clampedStep <= 0 ? 0.45 : 1 }}
-          title="Vorheriger Bauschritt"
+          style={{ ...playerBtnStyle, width: isMobile ? 32 : 34, height: isMobile ? 32 : 34, opacity: clampedStep <= 0 ? 0.4 : 1 }}
+          title="Vorheriger Schritt (Pfeil links)"
         >
           <ChevronLeft size={17} />
         </button>
@@ -162,16 +179,23 @@ export default function StepByStepGuide({
             if (!isPlaying && clampedStep >= safeMax - 1) onStepChange(0);
             setIsPlaying((v) => !v);
           }}
-          style={{ ...playerBtnStyle, width: isMobile ? 32 : 34, height: isMobile ? 32 : 34, backgroundColor: isPlaying ? '#0284c7' : '#1e293b' }}
+          style={{
+            ...playerBtnStyle,
+            width: isMobile ? 32 : 34,
+            height: isMobile ? 32 : 34,
+            backgroundColor: isPlaying ? '#0284c7' : '#f8fafc',
+            color: isPlaying ? '#ffffff' : '#0f172a',
+            borderColor: isPlaying ? '#0284c7' : '#cbd5e1'
+          }}
           title={isPlaying ? 'Pausieren' : 'Automatisch abspielen'}
         >
           {isPlaying ? <Pause size={15} /> : <Play size={15} />}
         </button>
 
-        <div style={{ ...stepDisplayContainerStyle, minWidth: isMobile ? 54 : 85 }}>
-          {!isMobile && <span style={{ fontSize: 11, color: '#94a3b8' }}>Bauschritt</span>}
-          <span style={{ fontSize: isMobile ? 13 : 15, fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap' }}>
-            {clampedStep + 1}<span style={{ color: '#64748b', fontWeight: 400 }}>/{safeMax}</span>
+        <div style={{ ...stepDisplayContainerStyle, minWidth: isMobile ? 50 : 82 }}>
+          {!isMobile && <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>Schritt</span>}
+          <span style={{ fontSize: isMobile ? 13 : 15, fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
+            {clampedStep + 1}<span style={{ color: '#94a3b8', fontWeight: 500 }}>/{safeMax}</span>
           </span>
         </div>
 
@@ -187,8 +211,8 @@ export default function StepByStepGuide({
         <button
           onClick={() => onStepChange(Math.min(safeMax - 1, clampedStep + 1))}
           disabled={clampedStep >= safeMax - 1}
-          style={{ ...playerBtnStyle, width: isMobile ? 32 : 34, height: isMobile ? 32 : 34, opacity: clampedStep >= safeMax - 1 ? 0.45 : 1 }}
-          title="Nächster Bauschritt"
+          style={{ ...playerBtnStyle, width: isMobile ? 32 : 34, height: isMobile ? 32 : 34, opacity: clampedStep >= safeMax - 1 ? 0.4 : 1 }}
+          title="Nächster Schritt (Pfeil rechts)"
         >
           <ChevronRight size={17} />
         </button>
@@ -209,12 +233,12 @@ export default function StepByStepGuide({
 
 const calloutBoxStyle = {
   position: 'absolute',
-  backgroundColor: 'rgba(15, 23, 42, 0.92)',
+  backgroundColor: 'rgba(255, 255, 255, 0.95)',
   backdropFilter: 'blur(10px)',
-  border: '1px solid #334155',
+  border: '1px solid #cbd5e1',
   borderRadius: 12,
   overflowY: 'auto',
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
   zIndex: 20
 };
 
@@ -235,6 +259,17 @@ const headerToggleBtnStyle = {
   cursor: 'pointer'
 };
 
+const stepTitleStyle = {
+  fontSize: 12,
+  fontWeight: 700,
+  color: '#0369a1',
+  backgroundColor: '#f0f9ff',
+  border: '1px solid #bae6fd',
+  borderRadius: 6,
+  padding: '5px 8px',
+  marginBottom: 8
+};
+
 const printBtnStyle = {
   display: 'flex',
   alignItems: 'center',
@@ -243,7 +278,7 @@ const printBtnStyle = {
   backgroundColor: '#0284c7',
   border: 'none',
   borderRadius: 6,
-  color: '#fff',
+  color: '#ffffff',
   fontSize: 11,
   fontWeight: 600,
   cursor: 'pointer',
@@ -265,11 +300,11 @@ const calloutItemStyle = {
 };
 
 const countPillStyle = {
-  padding: '2px 6px',
-  backgroundColor: 'rgba(56, 189, 248, 0.15)',
-  border: '1px solid rgba(56, 189, 248, 0.3)',
-  color: '#38bdf8',
-  borderRadius: 4,
+  padding: '2px 7px',
+  backgroundColor: '#e0f2fe',
+  border: '1px solid #bae6fd',
+  color: '#0369a1',
+  borderRadius: 5,
   fontSize: 11,
   fontWeight: 700,
   flexShrink: 0
@@ -281,11 +316,11 @@ const bottomControlsStyle = {
   transform: 'translateX(-50%)',
   display: 'flex',
   alignItems: 'center',
-  backgroundColor: 'rgba(15, 23, 42, 0.92)',
+  backgroundColor: 'rgba(255, 255, 255, 0.95)',
   backdropFilter: 'blur(10px)',
-  border: '1px solid #334155',
+  border: '1px solid #cbd5e1',
   borderRadius: 30,
-  boxShadow: '0 8px 30px rgba(0, 0, 0, 0.5)',
+  boxShadow: '0 8px 28px rgba(15, 23, 42, 0.14)',
   zIndex: 20
 };
 
@@ -293,10 +328,12 @@ const playerBtnStyle = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
+  width: 34,
+  height: 34,
   borderRadius: '50%',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
-  color: '#f8fafc',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  color: '#0f172a',
   cursor: 'pointer',
   flexShrink: 0
 };
@@ -308,6 +345,6 @@ const stepDisplayContainerStyle = {
 };
 
 const sliderStyle = {
-  accentColor: '#38bdf8',
+  accentColor: '#0284c7',
   cursor: 'pointer'
 };

@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Brick Studio" />
-    <title>Brick Studio | KI Klemmbaustein-Generator</title>
+    <title>Brick Studio | Klemmbaustein-Viewer & Generator</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon.svg" />
@@ -23,8 +23,8 @@
       body,
       #root {
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        background-color: #0b1220;
-        color: #f8fafc;
+        background-color: #eef2f7;
+        color: #0f172a;
         height: 100vh;
         height: 100dvh;
         width: 100vw;
@@ -36,7 +36,12 @@
       select {
         font-family: inherit;
       }
-      /* Hide scrollbars nicely on horizontal mobile toolbars */
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid #0284c7;
+        outline-offset: 2px;
+      }
       .no-scrollbar::-webkit-scrollbar {
         display: none;
       }

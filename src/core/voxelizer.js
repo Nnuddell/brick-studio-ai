@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LDU } from './constants.js';
-import { findClosestLDrawColor, hexToRgb } from './palette.js';
+import { findClosestLDrawColor, findClosestTransLDrawColor, hexToRgb } from './palette.js';
 
 /**
  * 3D Mesh Voxelizer using exact LDU proportions:
@@ -132,6 +132,7 @@ export function voxelizeMesh(object3D, options = {}) {
     const stepZ = size.z / sizeZ;
     const epsZ = Math.max(1e-5, size.z * 1e-4);
     const epsX = Math.max(1e-5, size.x * 1e-4);
+    const epsY = Math.max(1e-5, size.y * 1e-4);
 
     // Extract world-space triangles once (fast flat arrays)
     const {
@@ -144,9 +145,10 @@ export function voxelizeMesh(object3D, options = {}) {
       hasAnyVCol
     } = extractWorldTriangles(meshes);
 
-    // Helper: compute sampled RGB for a hit triangle & barycentric weights (w, u, v)
-    const getHitRgb = (tIdx, w, u, v, gz) => {
+    // Helper: compute sampled RGB & transparency flag for a hit triangle & barycentric weights (w, u, v)
+    const getHitSample = (tIdx, w, u, v, gz) => {
       const mat = matRefs[tIdx];
+      const isTransparent = Boolean(mat && mat.transparent && (mat.opacity ?? 1) < 0.85);
 
       // 1. Texture map UV sampling
       if (hasAnyUV && mat && mat.map && textureCache.has(mat.map.uuid)) {
@@ -166,7 +168,8 @@ export function voxelizeMesh(object3D, options = {}) {
           return {
             r: Math.round(tex.data[pIdx] * tintR),
             g: Math.round(tex.data[pIdx + 1] * tintG),
-            b: Math.round(tex.data[pIdx + 2] * tintB)
+            b: Math.round(tex.data[pIdx + 2] * tintB),
+            isTransparent
           };
         }
       }
@@ -183,7 +186,8 @@ export function voxelizeMesh(object3D, options = {}) {
           return {
             r: clampInt(Math.round(r * mul), 0, 255),
             g: clampInt(Math.round(g * mul), 0, 255),
-            b: clampInt(Math.round(b * mul), 0, 255)
+            b: clampInt(Math.round(b * mul), 0, 255),
+            isTransparent
           };
         }
       }
@@ -193,7 +197,8 @@ export function voxelizeMesh(object3D, options = {}) {
         return {
           r: clampInt(Math.round(mat.color.r * 255), 0, 255),
           g: clampInt(Math.round(mat.color.g * 255), 0, 255),
-          b: clampInt(Math.round(mat.color.b * 255), 0, 255)
+          b: clampInt(Math.round(mat.color.b * 255), 0, 255),
+          isTransparent
         };
       }
 
@@ -204,28 +209,40 @@ export function voxelizeMesh(object3D, options = {}) {
         return {
           r: clampInt(Math.round(defRgb.r * factor), 0, 255),
           g: clampInt(Math.round(defRgb.g * factor), 0, 255),
-          b: clampInt(Math.round(defRgb.b * factor), 0, 255)
+          b: clampInt(Math.round(defRgb.b * factor), 0, 255),
+          isTransparent: false
         };
       }
 
-      return defRgb;
+      return { ...defRgb, isTransparent: false };
     };
 
     const setVoxel = (gx, gy, gz, tIdx, w, u, v, overwriteColor = false) => {
       const key = `${gx},${gy},${gz}`;
       const existing = voxels.get(key);
-      if (existing && !overwriteColor) return;
+      const sample = getHitSample(tIdx, w, u, v, gz);
 
-      const rgb = getHitRgb(tIdx, w, u, v, gz);
-      const color = findClosestLDrawColor(rgb.r, rgb.g, rgb.b, allowExoticColors);
+      if (existing) {
+        // Keep opaque structural frames intact when intersecting glass panes
+        if (sample.isTransparent && !existing.isGlass) return;
+        const canReplaceGlassWithOpaque = existing.isGlass && !sample.isTransparent;
+        if (!overwriteColor && !canReplaceGlassWithOpaque) return;
+      }
+
+      const color = sample.isTransparent
+        ? findClosestTransLDrawColor(sample.r, sample.g, sample.b)
+        : findClosestLDrawColor(sample.r, sample.g, sample.b, allowExoticColors);
+
       if (existing) {
         existing.color = color;
+        existing.isGlass = sample.isTransparent;
       } else {
         voxels.set(key, {
           x: gx,
           y: gy,
           z: gz,
           color,
+          isGlass: sample.isTransparent,
           isSurface: false,
           isSupport: false,
           isBase: false,
@@ -407,6 +424,79 @@ export function voxelizeMesh(object3D, options = {}) {
       }
     }
 
+    // --- PASS 3: Y-axis surface rows via 2D XZ Spatial Bucketing (catches thin XZ walls & glass panes!) ---
+    const yBuckets = Array.from({ length: sizeX * sizeZ }, () => []);
+    for (let t = 0; t < triCount; t++) {
+      const o = t * 9;
+      const ax = posArr[o], az = posArr[o + 2];
+      const bx = posArr[o + 3], bz = posArr[o + 5];
+      const cx = posArr[o + 6], cz = posArr[o + 8];
+
+      const areaXZ = (bx - cx) * (az - cz) + (cz - bz) * (ax - cx);
+      if (Math.abs(areaXZ) < 1e-12) continue;
+
+      const minX = Math.min(ax, bx, cx);
+      const maxX = Math.max(ax, bx, cx);
+      const minZ = Math.min(az, bz, cz);
+      const maxZ = Math.max(az, bz, cz);
+
+      const gx0 = clampInt(Math.floor((minX - box.min.x) / stepX), 0, sizeX - 1);
+      const gx1 = clampInt(Math.floor((maxX - box.min.x) / stepX), 0, sizeX - 1);
+      const gz0 = clampInt(Math.floor((minZ - box.min.z) / stepZ), 0, sizeZ - 1);
+      const gz1 = clampInt(Math.floor((maxZ - box.min.z) / stepZ), 0, sizeZ - 1);
+
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const rowBase = gx * sizeZ;
+        for (let gz = gz0; gz <= gz1; gz++) {
+          yBuckets[rowBase + gz].push(t);
+        }
+      }
+    }
+
+    for (let gx = 0; gx < sizeX; gx++) {
+      const wx = box.min.x + (gx + 0.5) * stepX;
+      const rowBase = gx * sizeZ;
+
+      for (let gz = 0; gz < sizeZ; gz++) {
+        const list = yBuckets[rowBase + gz];
+        if (list.length === 0) continue;
+        const wz = box.min.z + (gz + 0.5) * stepZ;
+
+        const rawHits = [];
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          const o = t * 9;
+          const ax = posArr[o], ay = posArr[o + 1], az = posArr[o + 2];
+          const bx = posArr[o + 3], by = posArr[o + 4], bz = posArr[o + 5];
+          const cx = posArr[o + 6], cy = posArr[o + 7], cz = posArr[o + 8];
+
+          const area = (bx - cx) * (az - cz) + (cz - bz) * (ax - cx);
+          const inv = 1 / area;
+          const w = ((bx - cx) * (wz - cz) + (cz - bz) * (wx - cx)) * inv;
+          if (w < EPS_BARY) continue;
+          const u = ((cx - ax) * (wz - cz) + (az - cz) * (wx - cx)) * inv;
+          if (u < EPS_BARY) continue;
+          const v = 1 - w - u;
+          if (v < EPS_BARY) continue;
+
+          rawHits.push({ coord: w * ay + u * by + v * cy, t, w, u, v });
+        }
+
+        if (rawHits.length === 0) continue;
+        rawHits.sort((a, b) => b.coord - a.coord);
+
+        let lastCoord = Infinity;
+        for (let i = 0; i < rawHits.length; i++) {
+          const h = rawHits[i];
+          if (Math.abs(h.coord - lastCoord) > epsY) {
+            lastCoord = h.coord;
+            const gy = clampInt(Math.floor((h.coord - box.min.y) / stepY), 0, sizeY - 1);
+            setVoxel(gx, gy, gz, h.t, h.w, h.u, h.v, hasNativeColors);
+          }
+        }
+      }
+    }
+
     // Two-tone color scheme accent pass for untextured STLs
     if (!hasNativeColors && colorScheme === 'two-tone') {
       const accentRgb = {
@@ -433,6 +523,9 @@ export function voxelizeMesh(object3D, options = {}) {
   }
 
   annotateSurfaces(voxels);
+  if (hasNativeColors) {
+    denoiseVoxelColors(voxels);
+  }
 
   return {
     sizeX,
@@ -442,6 +535,48 @@ export function voxelizeMesh(object3D, options = {}) {
     totalVoxels: voxels.size,
     hasNativeColors
   };
+}
+
+/**
+ * Removes isolated 1-voxel color confetti without crossing opaque/transparent boundaries.
+ */
+function denoiseVoxelColors(voxels) {
+  const updates = [];
+  for (const [key, v] of voxels.entries()) {
+    const isTrans = Boolean(v.color?.isTrans);
+    const counts = new Map();
+    const { x, y, z } = v;
+    const neighbors = [
+      voxels.get(`${x + 1},${y},${z}`),
+      voxels.get(`${x - 1},${y},${z}`),
+      voxels.get(`${x},${y + 1},${z}`),
+      voxels.get(`${x},${y - 1},${z}`),
+      voxels.get(`${x},${y},${z + 1}`),
+      voxels.get(`${x},${y},${z - 1}`)
+    ];
+
+    for (const n of neighbors) {
+      if (!n || Boolean(n.color?.isTrans) !== isTrans) continue;
+      const cid = n.color.id;
+      const prev = counts.get(cid);
+      if (prev) prev.count++;
+      else counts.set(cid, { count: 1, color: n.color });
+    }
+
+    let best = null;
+    for (const entry of counts.values()) {
+      if (!best || entry.count > best.count) best = entry;
+    }
+
+    if (best && best.count >= 4 && best.color.id !== v.color.id) {
+      updates.push({ key, color: best.color });
+    }
+  }
+
+  for (const u of updates) {
+    const target = voxels.get(u.key);
+    if (target) target.color = u.color;
+  }
 }
 
 function extractWorldTriangles(meshes) {

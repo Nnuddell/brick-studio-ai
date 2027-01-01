@@ -19,7 +19,8 @@ export function exportToLDraw(placedBricks, options = {}) {
   const {
     modelName = 'BrickStudio_Model',
     author = 'Brick Studio AI',
-    includeSteps = true
+    includeSteps = true,
+    stepTitles = {}
   } = options;
 
   const lines = [
@@ -46,7 +47,8 @@ export function exportToLDraw(placedBricks, options = {}) {
     const bricksInStep = stepMap.get(s);
 
     if (includeSteps) {
-      lines.push(`0 // STEP ${i + 1}`);
+      const title = stepTitles && stepTitles[s] ? `: ${stepTitles[s]}` : '';
+      lines.push(`0 // STEP ${i + 1}${title}`);
     }
 
     for (const b of bricksInStep) {
@@ -60,7 +62,7 @@ export function exportToLDraw(placedBricks, options = {}) {
       let ldrawZ;
       let rotDeg;
 
-      if (b.type === 'SLOPE_45_1x2' || b.type === 'SLOPE_45_2x2') {
+      if (b.type === 'SLOPE_45_1x2' || b.type === 'SLOPE_45_2x2' || b.type === 'SLOPE_45_2x4') {
         // High stud center offset inside bounding box based on slope drop direction
         const dir = b.slopeDir || 'S';
         if (dir === 'S') {

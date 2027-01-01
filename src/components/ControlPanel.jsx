@@ -1,19 +1,47 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Image as ImageIcon, Box, RefreshCw, Plus, X, RotateCw, Camera } from 'lucide-react';
+import { Upload, Image as ImageIcon, Box, RefreshCw, Plus, X, RotateCw, Camera, ChevronDown, ChevronRight, BookOpen } from 'lucide-react';
 import { BASEPLATE_PRESETS } from '../core/constants.js';
 import { getStandardColors } from '../core/palette.js';
 
 const STL_COLORS = getStandardColors().slice(0, 18);
+
+const SIZE_PRESETS = [
+  { label: 'Klein', studs: 24 },
+  { label: 'Mittel', studs: 36 },
+  { label: 'Groß', studs: 48 }
+];
+
+const STYLE_PRESETS = [
+  {
+    id: 'standard',
+    label: 'Standard',
+    desc: 'Saubere 90°-Kanten, glatte Oberseite'
+  },
+  {
+    id: 'organic',
+    label: 'Abgerundet',
+    desc: 'Mit 45°- & 30°-Schrägen für Figuren'
+  },
+  {
+    id: 'fine',
+    label: 'Fein',
+    desc: 'Mehr Plates für höhere Detailtiefe'
+  }
+];
 
 export default function ControlPanel({
   mode,
   onModeChange,
   settings,
   onSettingChange,
+  onStylePresetChange,
   onFilesUpload,
-  sourceType, // null | 'photo' | 'mesh' | 'mosaic'
+  sourceType, // null | 'ldr' | 'photo' | 'mesh' | 'mosaic'
+  modelName = '',
+  modelData = null,
+  onOpenInstructions,
   hasNativeColors = true,
-  photos = [], // [{ id, name, rawUrl, cutoutUrl }]
+  photos = [],
   onAddMorePhotos,
   onRemovePhoto,
   onRotateMesh,
@@ -29,20 +57,17 @@ export default function ControlPanel({
   const addPhotoInputRef = useRef(null);
   const addPhotoCameraRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const handleFileInput = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
-    if (files.length > 0) {
-      onFilesUpload(files);
-    }
-    e.target.value = ''; // Allow re-selecting the exact same file
+    if (files.length > 0) onFilesUpload(files);
+    e.target.value = '';
   };
 
   const handleAddPhotoInput = (e) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
-    if (files.length > 0 && onAddMorePhotos) {
-      onAddMorePhotos(files);
-    }
+    if (files.length > 0 && onAddMorePhotos) onAddMorePhotos(files);
     e.target.value = '';
   };
 
@@ -52,52 +77,57 @@ export default function ControlPanel({
   };
 
   const handleDragLeave = (e) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      setIsDragOver(false);
-    }
+    if (!e.currentTarget.contains(e.relatedTarget)) setIsDragOver(false);
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragOver(false);
     const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
-    if (files.length > 0) {
-      onFilesUpload(files);
-    }
+    if (files.length > 0) onFilesUpload(files);
   };
 
-  return (
-    <div style={{ ...panelContainerStyle, width: isMobile ? '100%' : 318, borderRight: isMobile ? 'none' : '1px solid #334155' }}>
-      {/* 1. Mode Switcher */}
-      <div style={modeTabContainerStyle}>
-        <button
-          onClick={() => onModeChange('3d')}
-          style={{
-            ...modeBtnStyle,
-            minHeight: isMobile ? 42 : undefined,
-            backgroundColor: mode === '3d' ? '#0284c7' : 'transparent',
-            color: mode === '3d' ? '#ffffff' : '#94a3b8'
-          }}
-        >
-          <Box size={16} />
-          <span>3D-Modell</span>
-        </button>
-        <button
-          onClick={() => onModeChange('mosaic')}
-          style={{
-            ...modeBtnStyle,
-            minHeight: isMobile ? 42 : undefined,
-            backgroundColor: mode === 'mosaic' ? '#0284c7' : 'transparent',
-            color: mode === 'mosaic' ? '#ffffff' : '#94a3b8'
-          }}
-        >
-          <ImageIcon size={16} />
-          <span>2D-Mosaik</span>
-        </button>
-      </div>
+  const dims = modelData?.dimensionsStuds || { width: 0, depth: 0, heightPlates: 0 };
+  const cmW = (dims.width * 0.8).toFixed(1);
+  const cmD = (dims.depth * 0.8).toFixed(1);
+  const cmH = (dims.heightPlates * 0.32).toFixed(1);
 
-      {/* Direct Rear Camera Capture Button */}
-      <div style={{ padding: '10px 14px 0' }}>
+  return (
+    <div style={{ ...panelContainerStyle, width: isMobile ? '100%' : 288, borderRight: isMobile ? 'none' : '1px solid #cbd5e1' }}>
+      {/* Primary Upload Zone */}
+      <div style={{ padding: '14px 14px 10px' }}>
+        <div
+          onClick={() => fileInputRef.current && fileInputRef.current.click()}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          style={{
+            ...dropZoneStyle,
+            borderColor: isDragOver ? '#0284c7' : '#cbd5e1',
+            backgroundColor: isDragOver ? '#e0f2fe' : '#f8fafc'
+          }}
+        >
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileInput}
+            multiple={mode === '3d'}
+            accept={isMobile ? undefined : '.ldr,.mpd,.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp'}
+            style={{ display: 'none' }}
+          />
+          <div style={uploadIconStyle}>
+            <Upload size={20} color="#0284c7" />
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+              Datei öffnen
+            </div>
+            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2, lineHeight: 1.35 }}>
+              .ldr (MOC / Studio), .f3d, .stl, .glb oder Foto
+            </div>
+          </div>
+        </div>
+
         <input
           type="file"
           ref={cameraInputRef}
@@ -108,51 +138,19 @@ export default function ControlPanel({
         />
         <button
           onClick={() => cameraInputRef.current && cameraInputRef.current.click()}
-          style={{ ...cameraBtnStyle, minHeight: isMobile ? 44 : 36 }}
+          style={{ ...cameraBtnStyle, minHeight: isMobile ? 42 : 34 }}
         >
-          <Camera size={17} />
-          <span>Foto mit Kamera aufnehmen</span>
+          <Camera size={15} />
+          <span>Foto mit Kamera</span>
         </button>
-      </div>
-
-      {/* 2. Real Drag & Drop Upload Zone */}
-      <div
-        onClick={() => fileInputRef.current && fileInputRef.current.click()}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        style={{
-          ...dropZoneStyle,
-          margin: '10px 14px 12px',
-          borderColor: isDragOver ? '#38bdf8' : '#475569',
-          backgroundColor: isDragOver ? 'rgba(56, 189, 248, 0.12)' : '#0f172a'
-        }}
-      >
-        <input
-          type="file"
-          ref={fileInputRef}
-          onChange={handleFileInput}
-          multiple={mode === '3d'}
-          accept={isMobile ? (mode === 'mosaic' ? 'image/*' : undefined) : (mode === '3d' ? '.stl,.obj,.gltf,.glb,.f3d,.png,.jpg,.jpeg,.webp' : '.png,.jpg,.jpeg,.webp')}
-          style={{ display: 'none' }}
-        />
-        <Upload size={26} color="#38bdf8" />
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>
-            {mode === '3d' ? 'Foto(s) oder 3D-Datei' : 'Foto / Bild für Mosaik'}
-          </div>
-          <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-            {mode === '3d' ? 'Klicken oder hierher ziehen (STL, OBJ, GLB, F3D, Foto)' : 'Klicken oder hierher ziehen (PNG, JPG, WEBP)'}
-          </div>
-        </div>
       </div>
 
       {/* Progress Bar */}
       {isProcessing && (
         <div style={progressBoxStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-            <span style={{ color: '#38bdf8' }}>{progress.message || 'Verarbeite...'}</span>
-            <span style={{ fontWeight: 600 }}>{Math.round(progress.percent || 0)}%</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 5 }}>
+            <span style={{ color: '#0284c7', fontWeight: 600 }}>{progress.message || 'Verarbeite...'}</span>
+            <span style={{ fontWeight: 700, color: '#0f172a' }}>{Math.round(progress.percent || 0)}%</span>
           </div>
           <div style={progressBarBgStyle}>
             <div style={{ ...progressBarFillStyle, width: `${progress.percent || 0}%` }} />
@@ -160,564 +158,687 @@ export default function ControlPanel({
         </div>
       )}
 
-      {/* 3. Scrollable Settings Area */}
+      {/* Scrollable Context-Sensitive Controls */}
       <div style={{ ...controlsScrollStyle, paddingBottom: isMobile ? 28 : 20 }}>
-        {mode === '3d' ? (
+        {/* Case A: Imported LDraw / MOC Viewer Mode */}
+        {sourceType === 'ldr' && modelData && (
+          <div style={mocCardStyle}>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, color: '#0284c7' }}>
+              Geladenes MOC (.ldr)
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', wordBreak: 'break-word' }}>
+              {modelData.modelName || modelName}
+            </div>
+            {modelData.author && (
+              <div style={{ fontSize: 11.5, color: '#64748b' }}>von {modelData.author}</div>
+            )}
+
+            <div style={mocStatsGridStyle}>
+              <div style={mocStatBoxStyle}>
+                <div style={mocStatLabelStyle}>Teile</div>
+                <div style={mocStatValStyle}>{modelData.totalParts}</div>
+              </div>
+              <div style={mocStatBoxStyle}>
+                <div style={mocStatLabelStyle}>Bauschritte</div>
+                <div style={mocStatValStyle}>{modelData.maxSteps || 1}</div>
+              </div>
+              <div style={mocStatBoxStyle}>
+                <div style={mocStatLabelStyle}>Maße (cm)</div>
+                <div style={{ ...mocStatValStyle, fontSize: 12.5 }}>{cmW}×{cmD}×{cmH}</div>
+              </div>
+              <div style={mocStatBoxStyle}>
+                <div style={mocStatLabelStyle}>Gewicht</div>
+                <div style={mocStatValStyle}>{Number(modelData.totalWeight || 0).toFixed(0)} g</div>
+              </div>
+            </div>
+
+            <div style={mocPriceRowStyle}>
+              <span>GoBricks: <strong>ca. {Number(modelData.estimatedCostGoBricks || 0).toFixed(2)} €</strong></span>
+              <span>LEGO: <strong>ca. {Number(modelData.estimatedCostLego || 0).toFixed(2)} €</strong></span>
+            </div>
+
+            {modelData.unknownPartsCount > 0 && (
+              <div style={{ fontSize: 11, color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6, padding: '6px 8px' }}>
+                {modelData.unknownPartsCount} Sonderteile werden vereinfacht als 1×1-Steine dargestellt (Original-ID bleibt in der Teileliste).
+              </div>
+            )}
+
+            <button onClick={onOpenInstructions} style={primaryActionBtnStyle}>
+              <BookOpen size={16} />
+              <span>Bauanleitung öffnen</span>
+            </button>
+          </div>
+        )}
+
+        {/* Case B: Empty Hint */}
+        {!sourceType && (
+          <div style={emptyHintStyle}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', marginBottom: 4 }}>
+              So geht&apos;s:
+            </div>
+            <ul style={{ paddingLeft: 16, margin: 0, fontSize: 12.5, color: '#475569', lineHeight: 1.55, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <li><strong>.ldr / .mpd</strong> öffnen für fertige Bauanleitungen &amp; Teilelisten</li>
+              <li><strong>.f3d / .stl / .glb</strong> hochladen für automatische Umwandlung</li>
+              <li><strong>Foto</strong> aufnehmen für 3D-Figur oder 2D-Mosaik</li>
+            </ul>
+          </div>
+        )}
+
+        {/* Case C: Auto-Converter (Photo / 3D Mesh / Mosaic) */}
+        {(sourceType === 'photo' || sourceType === 'mesh' || sourceType === 'mosaic') && (
           <>
-            {/* Uploaded Photos Strip & Photo Options */}
-            {sourceType === 'photo' && photos.length > 0 && (
-              <div style={sectionCardStyle}>
-                <div style={labelRowStyle}>
-                  <span style={labelStyle}>Fotos ({photos.length})</span>
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    <button
-                      onClick={() => addPhotoCameraRef.current && addPhotoCameraRef.current.click()}
-                      style={miniActionBtnStyle}
-                      title="Zusatzfoto mit Kamera aufnehmen (Rückseite / Seite)"
-                    >
-                      <Camera size={12} />
-                    </button>
-                    <button
-                      onClick={() => addPhotoInputRef.current && addPhotoInputRef.current.click()}
-                      style={miniActionBtnStyle}
-                      title="Rückseite oder Seitenansicht aus Galerie hinzufügen"
-                    >
-                      <Plus size={12} /> Foto
-                    </button>
-                  </div>
-                  <input
-                    type="file"
-                    ref={addPhotoCameraRef}
-                    onChange={handleAddPhotoInput}
-                    accept="image/*"
-                    capture="environment"
-                    style={{ display: 'none' }}
-                  />
-                  <input
-                    type="file"
-                    ref={addPhotoInputRef}
-                    onChange={handleAddPhotoInput}
-                    multiple
-                    accept=".png,.jpg,.jpeg,.webp"
-                    style={{ display: 'none' }}
-                  />
-                </div>
+            {/* Show 3D / Mosaic toggle only for image inputs */}
+            {(sourceType === 'photo' || sourceType === 'mosaic') && (
+              <div style={segmentedControlStyle}>
+                <button
+                  onClick={() => onModeChange('3d')}
+                  style={{
+                    ...segmentBtnStyle,
+                    backgroundColor: mode === '3d' ? '#ffffff' : 'transparent',
+                    color: mode === '3d' ? '#0284c7' : '#64748b',
+                    boxShadow: mode === '3d' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none'
+                  }}
+                >
+                  <Box size={14} />
+                  <span>3D-Modell</span>
+                </button>
+                <button
+                  onClick={() => onModeChange('mosaic')}
+                  style={{
+                    ...segmentBtnStyle,
+                    backgroundColor: mode === 'mosaic' ? '#ffffff' : 'transparent',
+                    color: mode === 'mosaic' ? '#0284c7' : '#64748b',
+                    boxShadow: mode === 'mosaic' ? '0 1px 3px rgba(15,23,42,0.1)' : 'none'
+                  }}
+                >
+                  <ImageIcon size={14} />
+                  <span>2D-Mosaik</span>
+                </button>
+              </div>
+            )}
 
-                <div style={thumbStripStyle}>
-                  {photos.map((p, idx) => (
-                    <div key={p.id} style={thumbItemStyle}>
-                      <img
-                        src={p.cutoutUrl || p.rawUrl}
-                        alt={p.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                      />
-                      <span style={thumbLabelStyle}>
-                        {idx === 0 ? 'Front' : (idx === 1 ? 'Rück' : `S${idx - 1}`)}
-                      </span>
-                      {photos.length > 1 && (
-                        <button
-                          onClick={() => onRemovePhoto && onRemovePhoto(p.id)}
-                          style={thumbRemoveBtnStyle}
-                          title="Foto entfernen"
-                        >
-                          <X size={10} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <label style={checkboxLabelStyle}>
-                  <input
-                    type="checkbox"
-                    checked={settings.removeBg}
-                    onChange={(e) => onSettingChange('removeBg', e.target.checked)}
-                    style={{ accentColor: '#38bdf8' }}
-                  />
-                  <span>Hintergrund automatisch freistellen</span>
-                </label>
-
-                {settings.removeBg && (
-                  <div>
-                    <div style={labelRowStyle}>
-                      <span style={subLabelStyle}>Freistell-Empfindlichkeit</span>
-                      <span style={valueBadgeStyle}>{settings.bgTolerance}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="12"
-                      max="65"
-                      step="2"
-                      value={settings.bgTolerance}
-                      onChange={(e) => onSettingChange('bgTolerance', parseInt(e.target.value, 10))}
-                      style={rangeInputStyle}
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <span style={subLabelStyle}>3D-Form</span>
-                  <div style={{ ...segmentedControlStyle, marginTop: 4 }}>
-                    <button
-                      onClick={() => onSettingChange('photoOrientation', 'standing')}
-                      style={{
-                        ...segmentBtnStyle,
-                        backgroundColor: settings.photoOrientation === 'standing' ? '#0284c7' : 'transparent',
-                        color: settings.photoOrientation === 'standing' ? '#fff' : '#94a3b8'
-                      }}
-                    >
-                      Stehend (3D)
-                    </button>
-                    <button
-                      onClick={() => onSettingChange('photoOrientation', 'relief')}
-                      style={{
-                        ...segmentBtnStyle,
-                        backgroundColor: settings.photoOrientation === 'relief' ? '#0284c7' : 'transparent',
-                        color: settings.photoOrientation === 'relief' ? '#fff' : '#94a3b8'
-                      }}
-                    >
-                      Wandrelief (2.5D)
-                    </button>
-                  </div>
-                </div>
-
-                <div>
+            {mode === '3d' ? (
+              <>
+                {/* Core Control 1: Size */}
+                <div style={controlGroupStyle}>
                   <div style={labelRowStyle}>
-                    <span style={subLabelStyle}>Tiefe / Plastizität</span>
-                    <span style={valueBadgeStyle}>{Math.round(settings.depthScale * 100)}%</span>
+                    <label style={labelStyle}>Größe</label>
+                    <span style={valueBadgeStyle}>{settings.maxStuds} Noppen</span>
+                  </div>
+                  <div style={segmentedControlStyle}>
+                    {SIZE_PRESETS.map((p) => {
+                      const active = settings.maxStuds === p.studs;
+                      return (
+                        <button
+                          key={p.studs}
+                          onClick={() => onSettingChange('maxStuds', p.studs)}
+                          style={{
+                            ...segmentBtnStyle,
+                            backgroundColor: active ? '#ffffff' : 'transparent',
+                            color: active ? '#0284c7' : '#64748b',
+                            boxShadow: active ? '0 1px 3px rgba(15,23,42,0.1)' : 'none'
+                          }}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
                   </div>
                   <input
                     type="range"
-                    min="0.4"
-                    max="1.8"
-                    step="0.1"
-                    value={settings.depthScale}
-                    onChange={(e) => onSettingChange('depthScale', parseFloat(e.target.value))}
+                    min="16"
+                    max="64"
+                    step="4"
+                    value={settings.maxStuds}
+                    onChange={(e) => onSettingChange('maxStuds', parseInt(e.target.value, 10))}
                     style={rangeInputStyle}
                   />
                 </div>
-              </div>
-            )}
 
-            {/* 3D Mesh Controls (Rotate + STL Color Picker) */}
-            {sourceType === 'mesh' && (
-              <div style={sectionCardStyle}>
-                <span style={labelStyle}>3D-Ausrichtung (90° drehen)</span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {['x', 'y', 'z'].map((axis) => (
-                    <button
-                      key={axis}
-                      onClick={() => onRotateMesh && onRotateMesh(axis)}
-                      style={rotateBtnStyle}
-                    >
-                      <RotateCw size={12} />
-                      <span>{axis.toUpperCase()} 90°</span>
-                    </button>
-                  ))}
-                </div>
-
-                {!hasNativeColors && (
-                  <>
-                    <span style={{ ...labelStyle, marginTop: 4 }}>Grundfarbe (farbloses STL)</span>
-                    <div style={colorGridStyle}>
-                      {STL_COLORS.map((c) => (
+                {/* Core Control 2: Style Preset */}
+                <div style={controlGroupStyle}>
+                  <label style={labelStyle}>Stil</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {STYLE_PRESETS.map((st) => {
+                      const active = settings.stylePreset === st.id;
+                      return (
                         <button
-                          key={c.id}
-                          title={c.name}
-                          onClick={() => onSettingChange('defaultColorHex', c.hex)}
+                          key={st.id}
+                          onClick={() => onStylePresetChange && onStylePresetChange(st.id)}
                           style={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: 4,
-                            backgroundColor: c.hex,
-                            border: settings.defaultColorHex === c.hex ? '2px solid #38bdf8' : '1px solid rgba(255,255,255,0.2)',
-                            cursor: 'pointer'
-                          }}
-                        />
-                      ))}
-                    </div>
-
-                    <span style={subLabelStyle}>Farbschema</span>
-                    <div style={segmentedControlStyle}>
-                      {[
-                        { id: 'solid', label: 'Einfarbig' },
-                        { id: 'height-gradient', label: 'Verlauf' },
-                        { id: 'two-tone', label: 'Zweifarbig' }
-                      ].map((s) => (
-                        <button
-                          key={s.id}
-                          onClick={() => onSettingChange('colorScheme', s.id)}
-                          style={{
-                            ...segmentBtnStyle,
-                            backgroundColor: settings.colorScheme === s.id ? '#0284c7' : 'transparent',
-                            color: settings.colorScheme === s.id ? '#fff' : '#94a3b8'
+                            ...styleOptionBtnStyle,
+                            borderColor: active ? '#0284c7' : '#e2e8f0',
+                            backgroundColor: active ? '#f0f9ff' : '#ffffff'
                           }}
                         >
-                          {s.label}
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: active ? '#0369a1' : '#0f172a' }}>{st.label}</div>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>{st.desc}</div>
                         </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+                      );
+                    })}
+                  </div>
+                </div>
 
-            {/* Stud Resolution */}
-            <div style={controlGroupStyle}>
-              <div style={labelRowStyle}>
-                <label style={labelStyle}>Modellgröße (Noppen)</label>
-                <span style={valueBadgeStyle}>{settings.maxStuds} Studs</span>
-              </div>
-              <input
-                type="range"
-                min="16"
-                max="64"
-                step="4"
-                value={settings.maxStuds}
-                onChange={(e) => onSettingChange('maxStuds', parseInt(e.target.value, 10))}
-                style={rangeInputStyle}
-              />
-            </div>
-
-            {/* Infill Mode */}
-            <div style={controlGroupStyle}>
-              <label style={labelStyle}>Innenleben (Infill)</label>
-              <div style={segmentedControlStyle}>
-                {[
-                  { id: 'hollow', label: 'Hohlkörper' },
-                  { id: 'solid', label: 'Massiv' },
-                  { id: 'shell', label: 'Schale' }
-                ].map((item) => (
+                {/* Collapsed Advanced Options */}
+                <div style={accordionWrapStyle}>
                   <button
-                    key={item.id}
-                    onClick={() => onSettingChange('infillMode', item.id)}
-                    style={{
-                      ...segmentBtnStyle,
-                      backgroundColor: settings.infillMode === item.id ? '#0284c7' : 'transparent',
-                      color: settings.infillMode === item.id ? '#ffffff' : '#94a3b8'
-                    }}
+                    onClick={() => setShowAdvanced((v) => !v)}
+                    style={accordionHeaderStyle}
                   >
-                    {item.label}
+                    {showAdvanced ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                    <span>Erweiterte Optionen</span>
                   </button>
-                ))}
-              </div>
-            </div>
 
-            {/* Bricks vs Plates Ratio */}
-            <div style={controlGroupStyle}>
-              <div style={labelRowStyle}>
-                <label style={labelStyle}>Höhenraster</label>
-                <span style={valueBadgeStyle}>
-                  {settings.brickRatio > 0.7 ? 'Schnell (Bricks)' : (settings.brickRatio < 0.3 ? 'Detail (Plates)' : 'Hybrid')}
-                </span>
-              </div>
-              <input
-                type="range"
-                min="0.0"
-                max="1.0"
-                step="0.1"
-                value={settings.brickRatio}
-                onChange={(e) => onSettingChange('brickRatio', parseFloat(e.target.value))}
-                style={rangeInputStyle}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#64748b' }}>
-                <span>Nur Plates</span>
-                <span>Hybrid</span>
-                <span>Max. Bricks</span>
-              </div>
-            </div>
+                  {showAdvanced && (
+                    <div style={accordionBodyStyle}>
+                      {sourceType === 'photo' && photos.length > 0 && (
+                        <div style={subSectionStyle}>
+                          <div style={labelRowStyle}>
+                            <span style={subLabelStyle}>Fotos ({photos.length})</span>
+                            <div style={{ display: 'flex', gap: 5 }}>
+                              <button onClick={() => addPhotoCameraRef.current?.click()} style={miniActionBtnStyle} title="Foto aufnehmen">
+                                <Camera size={12} />
+                              </button>
+                              <button onClick={() => addPhotoInputRef.current?.click()} style={miniActionBtnStyle} title="Foto hinzufügen">
+                                <Plus size={12} /> Foto
+                              </button>
+                            </div>
+                            <input type="file" ref={addPhotoCameraRef} onChange={handleAddPhotoInput} accept="image/*" capture="environment" style={{ display: 'none' }} />
+                            <input type="file" ref={addPhotoInputRef} onChange={handleAddPhotoInput} multiple accept=".png,.jpg,.jpeg,.webp" style={{ display: 'none' }} />
+                          </div>
 
-            {/* Feature Toggles */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.useSlopes}
-                  onChange={(e) => onSettingChange('useSlopes', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Schrägen (45° & 30° Slopes)</span>
-              </label>
+                          <div style={thumbStripStyle}>
+                            {photos.map((p, idx) => (
+                              <div key={p.id} style={thumbItemStyle}>
+                                <img src={p.cutoutUrl || p.rawUrl} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                <span style={thumbLabelStyle}>{idx === 0 ? 'Front' : (idx === 1 ? 'Rück' : `S${idx - 1}`)}</span>
+                                {photos.length > 1 && (
+                                  <button onClick={() => onRemovePhoto?.(p.id)} style={thumbRemoveBtnStyle} title="Entfernen">
+                                    <X size={10} />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
 
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.useTiles}
-                  onChange={(e) => onSettingChange('useTiles', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Glatte Fliesen oben (Tiles)</span>
-              </label>
+                          <label style={checkboxLabelStyle}>
+                            <input type="checkbox" checked={settings.removeBg} onChange={(e) => onSettingChange('removeBg', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                            <span>Hintergrund freistellen</span>
+                          </label>
 
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.showSupports}
-                  onChange={(e) => onSettingChange('showSupports', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Überhang-Stützen anzeigen</span>
-              </label>
+                          {settings.removeBg && (
+                            <div>
+                              <div style={labelRowStyle}>
+                                <span style={subLabelStyle}>Empfindlichkeit</span>
+                                <span style={valueBadgeStyle}>{settings.bgTolerance}</span>
+                              </div>
+                              <input type="range" min="12" max="65" step="2" value={settings.bgTolerance} onChange={(e) => onSettingChange('bgTolerance', parseInt(e.target.value, 10))} style={rangeInputStyle} />
+                            </div>
+                          )}
 
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.addBaseplate}
-                  onChange={(e) => onSettingChange('addBaseplate', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Display-Sockel untersetzen</span>
-              </label>
+                          <div style={segmentedControlStyle}>
+                            <button
+                              onClick={() => onSettingChange('photoOrientation', 'standing')}
+                              style={{ ...segmentBtnStyle, backgroundColor: settings.photoOrientation === 'standing' ? '#ffffff' : 'transparent', color: settings.photoOrientation === 'standing' ? '#0284c7' : '#64748b' }}
+                            >
+                              Stehend
+                            </button>
+                            <button
+                              onClick={() => onSettingChange('photoOrientation', 'relief')}
+                              style={{ ...segmentBtnStyle, backgroundColor: settings.photoOrientation === 'relief' ? '#ffffff' : 'transparent', color: settings.photoOrientation === 'relief' ? '#0284c7' : '#64748b' }}
+                            >
+                              Relief
+                            </button>
+                          </div>
 
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.allowExoticColors}
-                  onChange={(e) => onSettingChange('allowExoticColors', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Erweiterte/Seltene Farben</span>
-              </label>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Mosaic Preset */}
-            <div style={controlGroupStyle}>
-              <label style={labelStyle}>Grundplatten-Raster</label>
-              <select
-                value={settings.mosaicPreset}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  onSettingChange('mosaicPreset', id);
-                  const found = BASEPLATE_PRESETS.find((p) => p.id === id);
-                  if (found && found.width) {
-                    onSettingChange('mosaicWidth', found.width);
-                    onSettingChange('mosaicHeight', found.depth);
-                  }
-                }}
-                style={selectStyle}
-              >
-                {BASEPLATE_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
+                          <div>
+                            <div style={labelRowStyle}>
+                              <span style={subLabelStyle}>Tiefe</span>
+                              <span style={valueBadgeStyle}>{Math.round(settings.depthScale * 100)}%</span>
+                            </div>
+                            <input type="range" min="0.4" max="1.8" step="0.1" value={settings.depthScale} onChange={(e) => onSettingChange('depthScale', parseFloat(e.target.value))} style={rangeInputStyle} />
+                          </div>
+                        </div>
+                      )}
 
-            {settings.mosaicPreset === 'custom' && (
-              <div style={{ display: 'flex', gap: 8 }}>
-                <div style={{ flex: 1 }}>
-                  <span style={subLabelStyle}>Breite (Studs)</span>
-                  <input
-                    type="number"
-                    min="8"
-                    max="96"
-                    value={settings.mosaicWidth}
-                    onChange={(e) => onSettingChange('mosaicWidth', Math.max(8, Math.min(96, parseInt(e.target.value, 10) || 16)))}
-                    style={{ ...selectStyle, marginTop: 4 }}
-                  />
+                      {sourceType === 'mesh' && (
+                        <div style={subSectionStyle}>
+                          <span style={subLabelStyle}>3D-Ausrichtung (90° drehen)</span>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {['x', 'y', 'z'].map((axis) => (
+                              <button key={axis} onClick={() => onRotateMesh?.(axis)} style={rotateBtnStyle}>
+                                <RotateCw size={12} />
+                                <span>{axis.toUpperCase()}</span>
+                              </button>
+                            ))}
+                          </div>
+
+                          {!hasNativeColors && (
+                            <>
+                              <span style={subLabelStyle}>Grundfarbe (farbloses STL)</span>
+                              <div style={colorGridStyle}>
+                                {STL_COLORS.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    title={c.name}
+                                    onClick={() => onSettingChange('defaultColorHex', c.hex)}
+                                    style={{
+                                      width: 21,
+                                      height: 21,
+                                      borderRadius: 4,
+                                      backgroundColor: c.hex,
+                                      border: settings.defaultColorHex === c.hex ? '2px solid #0284c7' : '1px solid rgba(15,23,42,0.2)',
+                                      cursor: 'pointer'
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      <div>
+                        <span style={subLabelStyle}>Innenleben</span>
+                        <div style={{ ...segmentedControlStyle, marginTop: 4 }}>
+                          {[
+                            { id: 'hollow', label: 'Hohl' },
+                            { id: 'solid', label: 'Massiv' },
+                            { id: 'shell', label: 'Schale' }
+                          ].map((item) => (
+                            <button
+                              key={item.id}
+                              onClick={() => onSettingChange('infillMode', item.id)}
+                              style={{
+                                ...segmentBtnStyle,
+                                backgroundColor: settings.infillMode === item.id ? '#ffffff' : 'transparent',
+                                color: settings.infillMode === item.id ? '#0284c7' : '#64748b'
+                              }}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.useSlopes} onChange={(e) => onSettingChange('useSlopes', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>45°-Schrägen verwenden</span>
+                        </label>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.useCheeseSlopes} onChange={(e) => onSettingChange('useCheeseSlopes', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>30°-Mini-Schrägen (Cheese)</span>
+                        </label>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.useTiles} onChange={(e) => onSettingChange('useTiles', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>Glatte Fliesen oben</span>
+                        </label>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.showSupports} onChange={(e) => onSettingChange('showSupports', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>Insel-Stützen anzeigen</span>
+                        </label>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.addBaseplate} onChange={(e) => onSettingChange('addBaseplate', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>Display-Sockel untersetzen</span>
+                        </label>
+                        <label style={checkboxLabelStyle}>
+                          <input type="checkbox" checked={settings.allowExoticColors} onChange={(e) => onSettingChange('allowExoticColors', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                          <span>Seltene Farben erlauben</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div style={{ flex: 1 }}>
-                  <span style={subLabelStyle}>Höhe (Studs)</span>
-                  <input
-                    type="number"
-                    min="8"
-                    max="96"
-                    value={settings.mosaicHeight}
-                    onChange={(e) => onSettingChange('mosaicHeight', Math.max(8, Math.min(96, parseInt(e.target.value, 10) || 16)))}
-                    style={{ ...selectStyle, marginTop: 4 }}
-                  />
+              </>
+            ) : (
+              /* Mosaic Controls */
+              <>
+                <div style={controlGroupStyle}>
+                  <label style={labelStyle}>Grundplatte</label>
+                  <select
+                    value={settings.mosaicPreset}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      onSettingChange('mosaicPreset', id);
+                      const found = BASEPLATE_PRESETS.find((p) => p.id === id);
+                      if (found && found.width) {
+                        onSettingChange('mosaicWidth', found.width);
+                        onSettingChange('mosaicHeight', found.depth);
+                      }
+                    }}
+                    style={selectStyle}
+                  >
+                    {BASEPLATE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
                 </div>
-              </div>
+
+                {settings.mosaicPreset === 'custom' && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ flex: 1 }}>
+                      <span style={subLabelStyle}>Breite</span>
+                      <input type="number" min="8" max="96" value={settings.mosaicWidth} onChange={(e) => onSettingChange('mosaicWidth', Math.max(8, Math.min(96, parseInt(e.target.value, 10) || 16)))} style={{ ...selectStyle, marginTop: 4 }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <span style={subLabelStyle}>Höhe</span>
+                      <input type="number" min="8" max="96" value={settings.mosaicHeight} onChange={(e) => onSettingChange('mosaicHeight', Math.max(8, Math.min(96, parseInt(e.target.value, 10) || 16)))} style={{ ...selectStyle, marginTop: 4 }} />
+                    </div>
+                  </div>
+                )}
+
+                <div style={controlGroupStyle}>
+                  <label style={labelStyle}>Steintyp</label>
+                  <select value={settings.mosaicPartType} onChange={(e) => onSettingChange('mosaicPartType', e.target.value)} style={selectStyle}>
+                    <option value="ROUND_PLATE_1x1">1×1 Runde Plates (LEGO Art)</option>
+                    <option value="ROUND_TILE_1x1">1×1 Runde Fliesen (Glatt)</option>
+                    <option value="PLATE_1x1">1×1 Eckige Plates</option>
+                    <option value="TILE_1x1">1×1 Eckige Fliesen</option>
+                  </select>
+                </div>
+
+                <label style={checkboxLabelStyle}>
+                  <input type="checkbox" checked={settings.useDithering} onChange={(e) => onSettingChange('useDithering', e.target.checked)} style={{ accentColor: '#0284c7' }} />
+                  <span>Weiche Farbübergänge (Dithering)</span>
+                </label>
+              </>
             )}
 
-            {/* Aspect Ratio Handling */}
-            <div style={controlGroupStyle}>
-              <label style={labelStyle}>Seitenverhältnis</label>
-              <div style={segmentedControlStyle}>
-                <button
-                  onClick={() => onSettingChange('mosaicAspectMode', 'cover')}
-                  style={{
-                    ...segmentBtnStyle,
-                    backgroundColor: settings.mosaicAspectMode === 'cover' ? '#0284c7' : 'transparent',
-                    color: settings.mosaicAspectMode === 'cover' ? '#fff' : '#94a3b8'
-                  }}
-                >
-                  Zuschneiden
-                </button>
-                <button
-                  onClick={() => onSettingChange('mosaicAspectMode', 'fit')}
-                  style={{
-                    ...segmentBtnStyle,
-                    backgroundColor: settings.mosaicAspectMode === 'fit' ? '#0284c7' : 'transparent',
-                    color: settings.mosaicAspectMode === 'fit' ? '#fff' : '#94a3b8'
-                  }}
-                >
-                  Proportion behalten
-                </button>
-              </div>
-            </div>
-
-            {/* Mosaic Part Type */}
-            <div style={controlGroupStyle}>
-              <label style={labelStyle}>Mosaik-Steinart</label>
-              <select
-                value={settings.mosaicPartType}
-                onChange={(e) => onSettingChange('mosaicPartType', e.target.value)}
-                style={selectStyle}
-              >
-                <option value="ROUND_PLATE_1x1">1x1 Round Plates (LEGO Art Stil)</option>
-                <option value="ROUND_TILE_1x1">1x1 Round Tiles (Glatt)</option>
-                <option value="PLATE_1x1">1x1 Square Plates (Eckige Noppen)</option>
-                <option value="TILE_1x1">1x1 Square Tiles (Glatte Fliesen)</option>
-              </select>
-            </div>
-
-            {/* Toggles */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.useDithering}
-                  onChange={(e) => onSettingChange('useDithering', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Floyd-Steinberg Farbdithering</span>
-              </label>
-
-              <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
-                  checked={settings.allowExoticColors}
-                  onChange={(e) => onSettingChange('allowExoticColors', e.target.checked)}
-                  style={{ accentColor: '#38bdf8' }}
-                />
-                <span>Erweiterte/Seltene Farben</span>
-              </label>
-            </div>
+            {/* Update Model Button */}
+            <button
+              onClick={onRegenerate}
+              disabled={isProcessing || !hasSource}
+              style={{
+                ...primaryActionBtnStyle,
+                backgroundColor: isDirty ? '#d97706' : '#0284c7',
+                borderColor: isDirty ? '#d97706' : '#0284c7',
+                opacity: isProcessing || !hasSource ? 0.6 : 1,
+                cursor: isProcessing || !hasSource ? 'not-allowed' : 'pointer'
+              }}
+            >
+              <RefreshCw size={15} />
+              <span>{isDirty ? 'Änderungen übernehmen' : 'Modell aktualisieren'}</span>
+            </button>
           </>
         )}
-
-        {/* Regenerate Button */}
-        <button
-          onClick={onRegenerate}
-          disabled={isProcessing || !hasSource}
-          style={{
-            ...regenerateBtnStyle,
-            backgroundColor: !hasSource ? '#334155' : (isDirty ? '#d97706' : '#0284c7'),
-            opacity: isProcessing || !hasSource ? 0.65 : 1,
-            cursor: isProcessing || !hasSource ? 'not-allowed' : 'pointer',
-            boxShadow: isDirty && hasSource ? '0 0 14px rgba(245, 158, 11, 0.55)' : '0 4px 12px rgba(2, 132, 199, 0.3)'
-          }}
-        >
-          <RefreshCw size={16} />
-          <span>{isDirty && hasSource ? 'Änderungen anwenden' : 'Neu berechnen'}</span>
-        </button>
       </div>
     </div>
   );
 }
 
 const panelContainerStyle = {
-  width: 318,
   height: '100%',
-  backgroundColor: '#1e293b',
-  borderRight: '1px solid #334155',
+  backgroundColor: '#ffffff',
   display: 'flex',
   flexDirection: 'column',
   zIndex: 10,
   flexShrink: 0
 };
 
-const cameraBtnStyle = {
-  width: '100%',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 8,
-  padding: '8px 12px',
-  backgroundColor: '#0284c7',
-  border: '1px solid #38bdf8',
-  borderRadius: 8,
-  color: '#ffffff',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer'
-};
-
-const modeTabContainerStyle = {
-  display: 'flex',
-  padding: 10,
-  backgroundColor: '#0f172a',
-  borderBottom: '1px solid #334155',
-  gap: 6
-};
-
-const modeBtnStyle = {
-  flex: 1,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 6,
-  padding: '8px 0',
-  border: 'none',
-  borderRadius: 6,
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer'
-};
-
 const dropZoneStyle = {
-  margin: '12px 14px',
-  padding: '14px 12px',
-  border: '2px dashed #475569',
-  borderRadius: 10,
+  padding: '16px 12px',
+  border: '2px dashed #cbd5e1',
+  borderRadius: 12,
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: 6,
+  gap: 8,
   cursor: 'pointer',
   transition: 'all 0.15s ease'
+};
+
+const uploadIconStyle = {
+  width: 40,
+  height: 40,
+  borderRadius: 10,
+  backgroundColor: '#e0f2fe',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center'
+};
+
+const cameraBtnStyle = {
+  width: '100%',
+  marginTop: 8,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 7,
+  padding: '7px 12px',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: 8,
+  color: '#334155',
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: 'pointer'
 };
 
 const progressBoxStyle = {
   margin: '0 14px 10px',
   padding: 10,
-  backgroundColor: '#0f172a',
-  borderRadius: 6,
-  border: '1px solid #334155'
+  backgroundColor: '#f0f9ff',
+  borderRadius: 8,
+  border: '1px solid #bae6fd'
 };
 
 const progressBarBgStyle = {
   height: 6,
-  backgroundColor: '#334155',
+  backgroundColor: '#e2e8f0',
   borderRadius: 3,
   overflow: 'hidden'
 };
 
 const progressBarFillStyle = {
   height: '100%',
-  backgroundColor: '#38bdf8',
-  transition: 'width 0.25s ease'
+  backgroundColor: '#0284c7',
+  transition: 'width 0.2s ease'
 };
 
 const controlsScrollStyle = {
   flex: 1,
   overflowY: 'auto',
-  padding: '0 14px 20px',
+  padding: '4px 14px 20px',
   display: 'flex',
   flexDirection: 'column',
   gap: 14
 };
 
-const sectionCardStyle = {
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 8,
-  padding: 10,
+const mocCardStyle = {
+  backgroundColor: '#f8fafc',
+  border: '1px solid #e2e8f0',
+  borderRadius: 12,
+  padding: 14,
   display: 'flex',
   flexDirection: 'column',
   gap: 10
+};
+
+const mocStatsGridStyle = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 8
+};
+
+const mocStatBoxStyle = {
+  backgroundColor: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: 8,
+  padding: '8px 10px'
+};
+
+const mocStatLabelStyle = {
+  fontSize: 10.5,
+  color: '#64748b',
+  fontWeight: 600
+};
+
+const mocStatValStyle = {
+  fontSize: 15,
+  fontWeight: 700,
+  color: '#0f172a',
+  marginTop: 1
+};
+
+const mocPriceRowStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  fontSize: 12,
+  color: '#334155',
+  paddingTop: 2
+};
+
+const emptyHintStyle = {
+  backgroundColor: '#f8fafc',
+  border: '1px solid #e2e8f0',
+  borderRadius: 12,
+  padding: 14
+};
+
+const controlGroupStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6
+};
+
+const labelRowStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 6
+};
+
+const labelStyle = {
+  fontSize: 12.5,
+  fontWeight: 700,
+  color: '#0f172a'
+};
+
+const subLabelStyle = {
+  fontSize: 11.5,
+  fontWeight: 600,
+  color: '#475569'
+};
+
+const valueBadgeStyle = {
+  fontSize: 11.5,
+  fontWeight: 700,
+  color: '#0284c7'
+};
+
+const segmentedControlStyle = {
+  display: 'flex',
+  backgroundColor: '#f1f5f9',
+  border: '1px solid #e2e8f0',
+  borderRadius: 8,
+  padding: 3,
+  gap: 3
+};
+
+const segmentBtnStyle = {
+  flex: 1,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 5,
+  padding: '6px 0',
+  border: 'none',
+  borderRadius: 6,
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: 'pointer'
+};
+
+const rangeInputStyle = {
+  width: '100%',
+  accentColor: '#0284c7',
+  cursor: 'pointer'
+};
+
+const styleOptionBtnStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 1,
+  padding: '8px 10px',
+  border: '1.5px solid #e2e8f0',
+  borderRadius: 9,
+  cursor: 'pointer',
+  textAlign: 'left'
+};
+
+const accordionWrapStyle = {
+  border: '1px solid #e2e8f0',
+  borderRadius: 10,
+  backgroundColor: '#f8fafc',
+  overflow: 'hidden'
+};
+
+const accordionHeaderStyle = {
+  width: '100%',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '9px 10px',
+  background: 'none',
+  border: 'none',
+  color: '#334155',
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: 'pointer'
+};
+
+const accordionBodyStyle = {
+  padding: '4px 10px 12px',
+  borderTop: '1px solid #e2e8f0',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 12
+};
+
+const subSectionStyle = {
+  paddingTop: 8,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8
+};
+
+const checkboxLabelStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  fontSize: 12.5,
+  color: '#334155',
+  cursor: 'pointer'
+};
+
+const selectStyle = {
+  width: '100%',
+  padding: '8px 10px',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: 7,
+  color: '#0f172a',
+  fontSize: 12.5
+};
+
+const primaryActionBtnStyle = {
+  width: '100%',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 7,
+  padding: '10px 14px',
+  backgroundColor: '#0284c7',
+  border: '1px solid #0284c7',
+  borderRadius: 9,
+  color: '#ffffff',
+  fontSize: 13,
+  fontWeight: 700,
+  cursor: 'pointer',
+  boxShadow: '0 2px 8px rgba(2, 132, 199, 0.2)'
 };
 
 const thumbStripStyle = {
@@ -728,15 +849,12 @@ const thumbStripStyle = {
 
 const thumbItemStyle = {
   position: 'relative',
-  width: 58,
-  height: 58,
+  width: 54,
+  height: 54,
   borderRadius: 6,
   overflow: 'hidden',
-  backgroundColor: '#1e293b',
-  backgroundImage: 'linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%)',
-  backgroundSize: '10px 10px',
-  backgroundPosition: '0 0, 0 5px, 5px -5px, -5px 0',
-  border: '1px solid #475569'
+  backgroundColor: '#e2e8f0',
+  border: '1px solid #cbd5e1'
 };
 
 const thumbLabelStyle = {
@@ -744,8 +862,8 @@ const thumbLabelStyle = {
   bottom: 0,
   left: 0,
   right: 0,
-  backgroundColor: 'rgba(15, 23, 42, 0.85)',
-  color: '#e2e8f0',
+  backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  color: '#ffffff',
   fontSize: 9,
   fontWeight: 700,
   textAlign: 'center',
@@ -756,11 +874,11 @@ const thumbRemoveBtnStyle = {
   position: 'absolute',
   top: 2,
   right: 2,
-  width: 16,
-  height: 16,
+  width: 15,
+  height: 15,
   borderRadius: '50%',
   border: 'none',
-  backgroundColor: 'rgba(239, 68, 68, 0.9)',
+  backgroundColor: '#ef4444',
   color: '#fff',
   display: 'flex',
   alignItems: 'center',
@@ -774,10 +892,10 @@ const miniActionBtnStyle = {
   alignItems: 'center',
   gap: 3,
   padding: '2px 7px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  border: '1px solid #cbd5e1',
   borderRadius: 4,
-  color: '#38bdf8',
+  color: '#0284c7',
   fontSize: 11,
   fontWeight: 600,
   cursor: 'pointer'
@@ -790,109 +908,17 @@ const rotateBtnStyle = {
   justifyContent: 'center',
   gap: 4,
   padding: '6px 0',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#ffffff',
+  border: '1px solid #cbd5e1',
   borderRadius: 6,
-  color: '#e2e8f0',
-  fontSize: 11,
+  color: '#334155',
+  fontSize: 11.5,
   fontWeight: 600,
   cursor: 'pointer'
 };
 
 const colorGridStyle = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(9, 1fr)',
-  gap: 4
-};
-
-const controlGroupStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 6
-};
-
-const labelRowStyle = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center'
-};
-
-const labelStyle = {
-  fontSize: 12,
-  fontWeight: 600,
-  color: '#cbd5e1'
-};
-
-const subLabelStyle = {
-  fontSize: 11,
-  fontWeight: 500,
-  color: '#94a3b8'
-};
-
-const valueBadgeStyle = {
-  fontSize: 11,
-  fontWeight: 700,
-  color: '#38bdf8',
-  backgroundColor: 'rgba(56, 189, 248, 0.1)',
-  padding: '2px 6px',
-  borderRadius: 4
-};
-
-const rangeInputStyle = {
-  width: '100%',
-  accentColor: '#38bdf8',
-  cursor: 'pointer'
-};
-
-const segmentedControlStyle = {
-  display: 'flex',
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 6,
-  padding: 2,
-  gap: 2
-};
-
-const segmentBtnStyle = {
-  flex: 1,
-  padding: '6px 2px',
-  border: 'none',
-  borderRadius: 4,
-  fontSize: 11,
-  fontWeight: 600,
-  cursor: 'pointer'
-};
-
-const checkboxLabelStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  fontSize: 12,
-  color: '#cbd5e1',
-  cursor: 'pointer'
-};
-
-const selectStyle = {
-  width: '100%',
-  padding: '8px 10px',
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 6,
-  color: '#f8fafc',
-  fontSize: 12,
-  outline: 'none'
-};
-
-const regenerateBtnStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 8,
-  padding: 11,
-  border: 'none',
-  borderRadius: 8,
-  color: '#ffffff',
-  fontSize: 13,
-  fontWeight: 700,
-  marginTop: 6
+  gridTemplateColumns: 'repeat(6, 1fr)',
+  gap: 5
 };

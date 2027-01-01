@@ -80,6 +80,7 @@ export function solveBrickLayout(voxelGrid, options = {}) {
     brickRatio = 0.7,
     seed = 42,
     useSlopes = true,
+    useCheeseSlopes = false,
     useTiles = true,
     initialCellOwner = null,
     initialBrickBounds = null
@@ -146,7 +147,7 @@ export function solveBrickLayout(voxelGrid, options = {}) {
         for (let y = startY; y <= endY; y++) {
           const hk = `${x},${y},${z}`;
           const hv = remaining.get(hk);
-          if (!hv || hv.isSupport || hv.isBase) continue;
+          if (!hv || hv.isSupport || hv.isBase || hv.color?.isTrans) continue;
 
           // 1) Try 45° 1x2 Slope (high stud at (x,y,z..z+2), low step at (lx,ly,z))
           const hv1 = remaining.get(`${x},${y},${z + 1}`);
@@ -155,6 +156,7 @@ export function solveBrickLayout(voxelGrid, options = {}) {
             hv1 && hv2 &&
             !hv1.isSupport && !hv2.isSupport &&
             !hv1.isBase && !hv2.isBase &&
+            !hv1.color?.isTrans && !hv2.color?.isTrans &&
             hv1.color.id === hv.color.id &&
             hv2.color.id === hv.color.id
           ) {
@@ -167,6 +169,7 @@ export function solveBrickLayout(voxelGrid, options = {}) {
                 lv &&
                 !lv.isSupport &&
                 !lv.isBase &&
+                !lv.color?.isTrans &&
                 lv.color.id === hv.color.id &&
                 !voxels.has(`${lx},${ly},${z + 1}`) &&
                 !voxels.has(`${lx},${ly},${z + 2}`)
@@ -200,11 +203,13 @@ export function solveBrickLayout(voxelGrid, options = {}) {
             if (placed45) continue;
           }
 
-          // 2) Try 30° 1x1 Cheese Slope (54200, h=2) on crisp 1-stud top steps
+          // 2) Try 30° 1x1 Cheese Slope (54200, h=2) only when explicitly enabled
           if (
+            useCheeseSlopes &&
             hv1 &&
             !hv1.isSupport &&
             !hv1.isBase &&
+            !hv1.color?.isTrans &&
             hv1.color.id === hv.color.id &&
             !voxels.has(`${x},${y},${z + 2}`)
           ) {
@@ -328,7 +333,7 @@ export function solveBrickLayout(voxelGrid, options = {}) {
   // --- PASS B: Smooth Merged Top Tiles ---
   if (useTiles) {
     const isTileCandidate = (v) => {
-      if (!v || v.isSupport) return false;
+      if (!v || v.isSupport || v.color?.isTrans) return false;
       if (voxels.has(`${v.x},${v.y},${v.z + 1}`)) return false;
       // Place tiles on exposed model tops (z > 0) or flagged baseplate rim tiles
       return v.isTile || v.z > 0;

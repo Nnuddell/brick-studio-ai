@@ -15,7 +15,7 @@ export function applyInfill(voxelGrid, mode = 'hollow') {
   for (const [key, v] of voxels.entries()) {
     const { x, y, z, isSurface } = v;
 
-    if (isSurface) {
+    if (isSurface || v.isGlass || v.color?.isTrans) {
       filteredVoxels.set(key, v);
       continue;
     }

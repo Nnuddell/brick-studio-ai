@@ -1,4 +1,4 @@
-const CACHE_NAME = 'brick-studio-v1';
+const CACHE_NAME = 'brick-studio-v2';
 const STATIC_ASSETS = ['./', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

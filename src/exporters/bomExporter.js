@@ -33,7 +33,15 @@ const LDRAW_TO_BRICKLINK_COLOR = {
   28: 69,   // Dark Tan
   29: 104,  // Bright Pink
   31: 157,  // Medium Lavender
+  33: 14,   // Trans-Dark Blue
+  34: 20,   // Trans-Green
+  36: 17,   // Trans-Red
+  40: 13,   // Trans-Black
+  42: 16,   // Trans-Neon Green
+  43: 15,   // Trans-Light Blue
+  46: 19,   // Trans-Yellow
   47: 12,   // Trans-Clear
+  57: 18,   // Trans-Neon Orange
   70: 88,   // Reddish Brown
   71: 86,   // Light Bluish Gray
   72: 85,   // Dark Bluish Gray

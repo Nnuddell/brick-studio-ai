@@ -6,6 +6,7 @@ const QUICK_COLORS = getStandardColors().slice(0, 18);
 
 export default function SelectionToolbar({
   hasModel = false,
+  canReseed = true,
   isSelectionMode,
   onToggleSelectionMode,
   brushRadius = 0,
@@ -26,7 +27,6 @@ export default function SelectionToolbar({
 
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, maxWidth: isMobile ? 'calc(100vw - 16px)' : undefined }}>
-      {/* Optional Color Picker Popover for Marked Bricks */}
       {showColorPicker && markedCount > 0 && (
         <div style={colorPopoverStyle}>
           {QUICK_COLORS.map((c) => (
@@ -42,7 +42,7 @@ export default function SelectionToolbar({
                 height: isMobile ? 26 : 22,
                 borderRadius: 4,
                 backgroundColor: c.hex,
-                border: '1px solid rgba(255,255,255,0.28)',
+                border: '1px solid rgba(15,23,42,0.2)',
                 cursor: 'pointer'
               }}
             />
@@ -56,15 +56,14 @@ export default function SelectionToolbar({
           ...containerStyle,
           maxWidth: isMobile ? 'calc(100vw - 16px)' : undefined,
           overflowX: isMobile ? 'auto' : 'visible',
-          padding: isMobile ? '7px 10px' : '7px 12px',
-          gap: isMobile ? 6 : 7
+          padding: isMobile ? '6px 9px' : '6px 10px',
+          gap: 6
         }}
       >
-        {/* Undo / Redo */}
         <button
           onClick={onUndo}
           disabled={!canUndo}
-          style={{ ...iconBtnStyle, opacity: canUndo ? 1 : 0.4, cursor: canUndo ? 'pointer' : 'not-allowed' }}
+          style={{ ...iconBtnStyle, opacity: canUndo ? 1 : 0.35, cursor: canUndo ? 'pointer' : 'not-allowed' }}
           title="Rückgängig"
         >
           <Undo2 size={15} />
@@ -72,7 +71,7 @@ export default function SelectionToolbar({
         <button
           onClick={onRedo}
           disabled={!canRedo}
-          style={{ ...iconBtnStyle, opacity: canRedo ? 1 : 0.4, cursor: canRedo ? 'pointer' : 'not-allowed' }}
+          style={{ ...iconBtnStyle, opacity: canRedo ? 1 : 0.35, cursor: canRedo ? 'pointer' : 'not-allowed' }}
           title="Wiederholen"
         >
           <Redo2 size={15} />
@@ -80,22 +79,20 @@ export default function SelectionToolbar({
 
         <div style={dividerStyle} />
 
-        {/* Toggle Selection / Brush Mode */}
         <button
           onClick={onToggleSelectionMode}
           style={{
             ...btnStyle,
-            backgroundColor: isSelectionMode ? '#ef4444' : '#1e293b',
-            color: isSelectionMode ? '#ffffff' : '#cbd5e1',
-            borderColor: isSelectionMode ? '#dc2626' : '#334155'
+            backgroundColor: isSelectionMode ? '#ef4444' : '#f8fafc',
+            color: isSelectionMode ? '#ffffff' : '#334155',
+            borderColor: isSelectionMode ? '#dc2626' : '#cbd5e1'
           }}
-          title="Markier-Pinsel aktivieren, um Stellen rot zu markieren"
+          title="Stellen markieren, um sie umzufärben, neu zu packen oder zu löschen"
         >
-          <Paintbrush size={15} />
-          <span>{isSelectionMode ? 'Pinsel aktiv' : 'Stellen markieren'}</span>
+          <Paintbrush size={14} />
+          <span>{isSelectionMode ? 'Fertig' : 'Bearbeiten'}</span>
         </button>
 
-        {/* Brush Size Selector */}
         {isSelectionMode && (
           <div style={brushGroupStyle}>
             {[
@@ -110,7 +107,7 @@ export default function SelectionToolbar({
                 style={{
                   ...brushBtnStyle,
                   backgroundColor: brushRadius === b.r ? '#ef4444' : 'transparent',
-                  color: brushRadius === b.r ? '#fff' : '#94a3b8'
+                  color: brushRadius === b.r ? '#fff' : '#64748b'
                 }}
               >
                 {b.label}
@@ -119,26 +116,25 @@ export default function SelectionToolbar({
           </div>
         )}
 
-        {/* Actions for Marked Bricks */}
-        {markedCount > 0 && (
+        {isSelectionMode && markedCount > 0 && (
           <>
             <div style={countBadgeStyle}>{markedCount} markiert</div>
 
             <button
               onClick={() => onRepackMarkedArea('repack')}
               style={primaryBtnStyle}
-              title="Nur die markierten Steine mit neuen Steinkombinationen neu packen"
+              title="Markierte Steine mit neuen Steinkombinationen neu packen"
             >
-              <Sparkles size={14} />
+              <Sparkles size={13} />
               <span>Neu packen</span>
             </button>
 
             <button
               onClick={() => onRepackMarkedArea('plates')}
               style={btnStyle}
-              title="Markierten Bereich feiner in 1-Platte-hohe Plates aufteilen"
+              title="Markierten Bereich feiner in Plates aufteilen"
             >
-              <Grid size={14} color="#38bdf8" />
+              <Grid size={13} color="#0284c7" />
               <span>Feiner</span>
             </button>
 
@@ -147,7 +143,7 @@ export default function SelectionToolbar({
               style={btnStyle}
               title="Markierte Steine umfärben"
             >
-              <Palette size={14} color="#a78bfa" />
+              <Palette size={13} color="#7c3aed" />
               <span>Färben</span>
             </button>
 
@@ -156,7 +152,7 @@ export default function SelectionToolbar({
                 setShowColorPicker(false);
                 onRepackMarkedArea('delete');
               }}
-              style={{ ...iconBtnStyle, borderColor: '#ef4444', color: '#fca5a5' }}
+              style={{ ...iconBtnStyle, borderColor: '#fca5a5', color: '#dc2626', backgroundColor: '#fef2f2' }}
               title="Markierte Steine löschen"
             >
               <Trash2 size={14} />
@@ -175,17 +171,19 @@ export default function SelectionToolbar({
           </>
         )}
 
-        <div style={dividerStyle} />
-
-        {/* Global Re-Seed Button */}
-        <button
-          onClick={onReseedAll}
-          style={btnStyle}
-          title="Gesamtes Modell mit neuem Zufallswert (Seed) neu packen"
-        >
-          <Dices size={15} color="#38bdf8" />
-          <span>Neu würfeln</span>
-        </button>
+        {canReseed && (
+          <>
+            <div style={dividerStyle} />
+            <button
+              onClick={onReseedAll}
+              style={btnStyle}
+              title="Steinkombinationen mit neuem Zufallswert neu packen"
+            >
+              <Dices size={14} color="#0284c7" />
+              <span>Neu würfeln</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -194,20 +192,18 @@ export default function SelectionToolbar({
 const containerStyle = {
   display: 'flex',
   alignItems: 'center',
-  gap: 7,
-  padding: '7px 12px',
-  backgroundColor: 'rgba(15, 23, 42, 0.92)',
+  backgroundColor: 'rgba(255, 255, 255, 0.94)',
   backdropFilter: 'blur(10px)',
-  border: '1px solid #334155',
+  border: '1px solid #cbd5e1',
   borderRadius: 12,
-  boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
+  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
   whiteSpace: 'nowrap'
 };
 
 const dividerStyle = {
   width: 1,
-  height: 20,
-  backgroundColor: '#334155',
+  height: 18,
+  backgroundColor: '#e2e8f0',
   margin: '0 2px'
 };
 
@@ -216,12 +212,12 @@ const btnStyle = {
   alignItems: 'center',
   gap: 5,
   padding: '6px 10px',
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
   borderRadius: 7,
-  color: '#cbd5e1',
+  color: '#334155',
   fontSize: 12,
-  fontWeight: 500,
+  fontWeight: 600,
   cursor: 'pointer'
 };
 
@@ -229,9 +225,9 @@ const primaryBtnStyle = {
   display: 'flex',
   alignItems: 'center',
   gap: 5,
-  padding: '6px 12px',
+  padding: '6px 11px',
   backgroundColor: '#0284c7',
-  border: '1px solid #38bdf8',
+  border: '1px solid #0284c7',
   borderRadius: 7,
   color: '#ffffff',
   fontSize: 12,
@@ -241,8 +237,8 @@ const primaryBtnStyle = {
 
 const brushGroupStyle = {
   display: 'flex',
-  backgroundColor: '#0f172a',
-  border: '1px solid #334155',
+  backgroundColor: '#f1f5f9',
+  border: '1px solid #cbd5e1',
   borderRadius: 6,
   padding: 2,
   gap: 2
@@ -260,9 +256,9 @@ const brushBtnStyle = {
 
 const countBadgeStyle = {
   padding: '4px 8px',
-  backgroundColor: 'rgba(239, 68, 68, 0.2)',
-  border: '1px solid #ef4444',
-  color: '#fca5a5',
+  backgroundColor: '#fef2f2',
+  border: '1px solid #fca5a5',
+  color: '#b91c1c',
   borderRadius: 6,
   fontSize: 11,
   fontWeight: 700
@@ -273,10 +269,10 @@ const iconBtnStyle = {
   alignItems: 'center',
   justifyContent: 'center',
   padding: 6,
-  backgroundColor: '#1e293b',
-  border: '1px solid #334155',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
   borderRadius: 7,
-  color: '#94a3b8',
+  color: '#475569',
   cursor: 'pointer'
 };
 
@@ -285,9 +281,9 @@ const colorPopoverStyle = {
   gridTemplateColumns: 'repeat(9, 1fr)',
   gap: 5,
   padding: 10,
-  backgroundColor: 'rgba(15, 23, 42, 0.96)',
+  backgroundColor: 'rgba(255, 255, 255, 0.97)',
   backdropFilter: 'blur(10px)',
-  border: '1px solid #334155',
+  border: '1px solid #cbd5e1',
   borderRadius: 10,
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)'
+  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)'
 };

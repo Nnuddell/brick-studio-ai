@@ -57,8 +57,16 @@ export const LDRAW_COLORS = [
   { id: 484, name: 'Dark Orange', hex: '#A95500', isStandard: true },
   { id: 503, name: 'Very Light Gray', hex: '#E8E8E8', isStandard: false },
 
-  // --- SPECIAL TRANSPARENT FOR SUPPORTS ---
-  { id: 47, name: 'Trans-Clear', hex: '#FCFCFC', isStandard: true, isTrans: true }
+  // --- STANDARD TRANSPARENT COLORS (GLASS, LAMPS, SUPPORTS) ---
+  { id: 33, name: 'Trans-Dark Blue', hex: '#0020A0', isStandard: true, isTrans: true, opacity: 0.52 },
+  { id: 34, name: 'Trans-Green', hex: '#237841', isStandard: true, isTrans: true, opacity: 0.50 },
+  { id: 36, name: 'Trans-Red', hex: '#C91A09', isStandard: true, isTrans: true, opacity: 0.52 },
+  { id: 40, name: 'Trans-Black', hex: '#635F52', isStandard: true, isTrans: true, opacity: 0.50 },
+  { id: 42, name: 'Trans-Neon Green', hex: '#C0FF00', isStandard: true, isTrans: true, opacity: 0.52 },
+  { id: 43, name: 'Trans-Light Blue', hex: '#AEE2F9', isStandard: true, isTrans: true, opacity: 0.46 },
+  { id: 46, name: 'Trans-Yellow', hex: '#F5CD2F', isStandard: true, isTrans: true, opacity: 0.52 },
+  { id: 47, name: 'Trans-Clear', hex: '#E8F4FA', isStandard: true, isTrans: true, opacity: 0.40 },
+  { id: 57, name: 'Trans-Neon Orange', hex: '#FF800D', isStandard: true, isTrans: true, opacity: 0.55 }
 ];
 
 // Helper to convert hex to RGB {r, g, b} (0-255)
@@ -170,6 +178,7 @@ const PRECOMPUTED_COLORS = LDRAW_COLORS.map((color) => {
 
 const STANDARD_COLORS = PRECOMPUTED_COLORS.filter((c) => c.isStandard && !c.isTrans);
 const ALL_SOLID_COLORS = PRECOMPUTED_COLORS.filter((c) => !c.isTrans);
+export const TRANS_COLORS = PRECOMPUTED_COLORS.filter((c) => c.isTrans);
 const COLOR_BY_ID = new Map(PRECOMPUTED_COLORS.map((c) => [c.id, c]));
 
 // Fast quantized RGB lookup caches (6-bit per channel: 64x64x64 max entries)
@@ -184,8 +193,44 @@ export function getAllColors() {
   return ALL_SOLID_COLORS;
 }
 
+export function getTransColors() {
+  return TRANS_COLORS;
+}
+
 export function getColorById(id) {
   return COLOR_BY_ID.get(id) || COLOR_BY_ID.get(71) || PRECOMPUTED_COLORS[0];
+}
+
+/**
+ * Find the closest translucent LEGO LDraw color for glass/transparent materials.
+ */
+export function findClosestTransLDrawColor(r, g, b) {
+  const cr = Math.max(0, Math.min(255, Math.round(r)));
+  const cg = Math.max(0, Math.min(255, Math.round(g)));
+  const cb = Math.max(0, Math.min(255, Math.round(b)));
+
+  const spread = Math.max(cr, cg, cb) - Math.min(cr, cg, cb);
+  const avg = (cr + cg + cb) / 3;
+
+  if (spread < 24 && avg > 165) {
+    return cb >= cr + 6 ? getColorById(43) : getColorById(47);
+  }
+  if (avg < 95 && spread < 36) {
+    return getColorById(40);
+  }
+
+  const targetLab = rgbToLab(cr, cg, cb);
+  let bestMatch = getColorById(43);
+  let minDelta = Infinity;
+  for (let i = 0; i < TRANS_COLORS.length; i++) {
+    const c = TRANS_COLORS[i];
+    const dE = deltaE00(targetLab, c.lab);
+    if (dE < minDelta) {
+      minDelta = dE;
+      bestMatch = c;
+    }
+  }
+  return bestMatch;
 }
 
 /**

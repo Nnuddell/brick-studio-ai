@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import zlib from 'zlib';
-import { findClosestLDrawColor, getColorById, getStandardColors, getAllColors } from '../src/core/palette.js';
+import { findClosestLDrawColor, findClosestTransLDrawColor, getColorById, getStandardColors, getAllColors, getTransColors } from '../src/core/palette.js';
 import { voxelizeMesh } from '../src/core/voxelizer.js';
 import { applyInfill } from '../src/core/infill.js';
 import { generateSupports } from '../src/core/supports.js';
@@ -9,6 +9,7 @@ import { solveBrickLayout } from '../src/core/solver.js';
 import { repairMarkedArea } from '../src/core/areaRepair.js';
 import { buildMosaicFromPixels } from '../src/core/mosaic.js';
 import { parseF3D } from '../src/core/f3dLoader.js';
+import { parseLDraw } from '../src/core/ldrawLoader.js';
 import { exportToLDraw } from '../src/exporters/ldrawExporter.js';
 import { exportToBrickLinkXML, exportToGoBricksCSV, exportToPrintableBOMHTML } from '../src/exporters/bomExporter.js';
 import { exportToSTL } from '../src/exporters/meshExporter.js';
@@ -382,6 +383,92 @@ console.log('\n[9] Fusion 360 (.f3d) Loader (Zstd + OGS):');
   assert(f3dGroup.userData.isF3DMesh && f3dGroup.userData.triangleCount === 12, `Zstd-.f3d geparst (12 Dreiecke, ${f3dGroup.userData.faceCount} Fläche)`);
   const f3dGrid = voxelizeMesh(f3dGroup, { maxStuds: 8, upAxis: 'z' });
   assert(f3dGrid.totalVoxels > 50, `Geparstes .f3d-Modell sauber voxelisiert (${f3dGrid.totalVoxels} Voxel)`);
+}
+
+// 10. Transparent Glass Palette, 3-Axis Thin Wall Voxelization & Smart Supports
+console.log('\n[10] Glas-Farben, dünne XZ-Wand & brückenfreundliche Stützen:');
+{
+  const glassLight = findClosestTransLDrawColor(190, 210, 225);
+  assert(glassLight.id === 43 && glassLight.isTrans, `Bläuliches Glas -> 43 Trans-Light Blue [erhalten: ${glassLight.id}]`);
+  const glassClear = findClosestTransLDrawColor(230, 230, 230);
+  assert(glassClear.id === 47 && glassClear.isTrans, `Klares Glas -> 47 Trans-Clear [erhalten: ${glassClear.id}]`);
+  const glassDark = findClosestTransLDrawColor(40, 42, 44);
+  assert(glassDark.id === 40 && glassDark.isTrans, `Rauchglas -> 40 Trans-Black [erhalten: ${glassDark.id}]`);
+  assert(getTransColors().length >= 9, `Mindestens 9 transparente Standardfarben vorhanden (${getTransColors().length})`);
+
+  // Thin XZ glass plane (thickness 0.02 in Y, wide in X & Z)
+  const gGroup = new THREE.Group();
+  const glassPane = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 0.02, 6),
+    new THREE.MeshStandardMaterial({ color: 0xb4d2e3, transparent: true, opacity: 0.45 })
+  );
+  glassPane.position.set(5, 0, 3);
+  const frameBase = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 2, 1),
+    new THREE.MeshStandardMaterial({ color: 0xe4cd9e })
+  );
+  frameBase.position.set(5, 0, 0.5);
+  gGroup.add(glassPane, frameBase);
+
+  const gGrid = voxelizeMesh(gGroup, { maxStuds: 12, upAxis: 'z' });
+  const glassVoxels = Array.from(gGrid.voxels.values()).filter((v) => v.color?.isTrans);
+  assert(glassVoxels.length > 0, `Dünne XZ-Glasscheibe erkannt & als transparent voxelisiert (${glassVoxels.length} Glas-Voxel)`);
+
+  // Arch/bridge should get 0 support pillars in default 'islands' mode
+  const bridgeVoxels = new Map();
+  for (let z = 0; z < 4; z++) {
+    bridgeVoxels.set(`0,0,${z}`, { x: 0, y: 0, z, color: red, isSurface: true });
+    bridgeVoxels.set(`5,0,${z}`, { x: 5, y: 0, z, color: red, isSurface: true });
+  }
+  for (let x = 0; x <= 5; x++) {
+    bridgeVoxels.set(`${x},0,4`, { x, y: 0, z: 4, color: yellow, isSurface: true });
+  }
+  const bridgeSup = generateSupports({ sizeX: 6, sizeY: 1, sizeZ: 5, voxels: bridgeVoxels });
+  assert(!bridgeSup.hasSupports && bridgeSup.supportColumns.length === 0, 'Bogen-/Fenster-Überbrückung bekommt 0 Stützpfeiler (islands mode)');
+}
+
+// 11. LDraw Round-Trip (exportToLDraw -> parseLDraw)
+console.log('\n[11] LDraw Round-Trip (Bricks, Slopes N/S/E/W, Cheese, Panels, Glas, Schritt-Titel):');
+{
+  const sampleBricks = [
+    { key: 'b1', type: 'BRICK_2x4', partId: '3001', color: getColorById(19), x: 0, y: 0, z: 0, width: 2, depth: 4, heightPlates: 3, rotation: 90, weight: 2.32, category: 'brick', step: 0 },
+    { key: 'b2', type: 'PLATE_2x4', partId: '3020', color: getColorById(28), x: 2, y: 0, z: 0, width: 4, depth: 2, heightPlates: 1, rotation: 0, weight: 0.96, category: 'plate', step: 0 },
+    { key: 'b3', type: 'TILE_1x4', partId: '2431', color: getColorById(70), x: 2, y: 0, z: 1, width: 4, depth: 1, heightPlates: 1, rotation: 0, weight: 0.49, category: 'tile', step: 1 },
+    { key: 'b4', type: 'PANEL_1x4x3', partId: '60581', color: getColorById(43), x: 2, y: 1, z: 1, width: 4, depth: 1, heightPlates: 9, rotation: 0, weight: 1.95, category: 'panel', step: 1 },
+    { key: 'sN', type: 'SLOPE_45_1x2', partId: '3040b', color: getColorById(4), x: 0, y: 4, z: 0, width: 1, depth: 2, heightPlates: 3, slopeDir: 'N', rotation: 180, weight: 0.56, category: 'slope', step: 2 },
+    { key: 'sS', type: 'SLOPE_45_1x2', partId: '3040b', color: getColorById(4), x: 1, y: 4, z: 0, width: 1, depth: 2, heightPlates: 3, slopeDir: 'S', rotation: 0, weight: 0.56, category: 'slope', step: 2 },
+    { key: 'sE', type: 'SLOPE_45_2x2', partId: '3039', color: getColorById(1), x: 2, y: 4, z: 0, width: 2, depth: 2, heightPlates: 3, slopeDir: 'E', rotation: 270, weight: 1.05, category: 'slope', step: 2 },
+    { key: 'sW', type: 'SLOPE_45_2x4', partId: '3037', color: getColorById(2), x: 4, y: 2, z: 0, width: 2, depth: 4, heightPlates: 3, slopeDir: 'W', rotation: 90, weight: 1.95, category: 'slope', step: 2 },
+    { key: 'c1', type: 'SLOPE_30_1x1', partId: '54200', color: getColorById(14), x: 0, y: 0, z: 3, width: 1, depth: 1, heightPlates: 2, slopeDir: 'E', rotation: 270, weight: 0.22, category: 'slope', step: 2 }
+  ];
+
+  const titles = { 0: 'Basis', 1: 'Glas & Fliesen', 2: 'Schrägen' };
+  const ldr = exportToLDraw(sampleBricks, { modelName: 'RoundTrip_Test', includeSteps: true, stepTitles: titles });
+  const imported = parseLDraw(ldr, { fallbackName: 'Fallback' });
+
+  assert(imported.totalParts === sampleBricks.length, `Round-Trip Teilezahl identisch (${imported.totalParts}/${sampleBricks.length})`);
+  assert(imported.maxSteps === 3, `Round-Trip Schrittanzahl identisch (${imported.maxSteps}/3)`);
+  assert(imported.stepTitles[0] === 'Basis' && imported.stepTitles[1] === 'Glas & Fliesen', 'Schritt-Titel exakt erhalten');
+  assert(imported.unknownPartsCount === 0, 'Alle Teile im Round-Trip erkannt (0 unknown)');
+
+  let allExact = true;
+  for (let i = 0; i < sampleBricks.length; i++) {
+    const a = sampleBricks[i];
+    const b = imported.placedBricks[i];
+    const same = b &&
+      a.partId === b.partId &&
+      a.color.id === b.color.id &&
+      a.x === b.x && a.y === b.y && a.z === b.z &&
+      a.width === b.width && a.depth === b.depth &&
+      a.heightPlates === b.heightPlates &&
+      (a.slopeDir || '') === (b.slopeDir || '') &&
+      a.step === b.step;
+    if (!same) {
+      allExact = false;
+      console.error('  Mismatch:', { expected: a, got: b });
+    }
+  }
+  assert(allExact, 'Alle 9 Teststeine (inkl. Slopes N/S/E/W, Cheese, Panel, Glas) im LDraw Round-Trip exakt identisch');
 }
 
 console.log(`\n================================================`);
